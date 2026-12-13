@@ -238,6 +238,8 @@ skill 裡寫「不要改 `fac-*`」是 skill 層 —— 它依賴工人記得。
 
 **它推不了核准。** 規格站寫得了 `spec.json`，所以它改得到 `approved`。「`approved` 只有廠主能設」原本只寫在 `fac-spec`，是 skill 層。現在 `push-spec.sh` 在 rebase 之後、push 之前比 origin 上的那一版與要推的那一版：任何一道的 `approved` 變了就不推（腳手架 #52）。
 
+**它也接手不了別的任務的規格。** 基準上那一份 `spec.json` 的 `issue` 是別的任務，就不推（腳手架 #243）。不擋的話，規格站把 `issue` 改成自己、把三道退回 `false`，等於撤掉另一筆任務的核准 —— 那跟設 `approved` 一樣只有廠主能做。做完的規格再改，一律另開目錄。
+
 **預先核准是唯一的例外，而且例外的開關也在廠主那一側。** origin 上那一版有 `preapproved` 時，`push-spec.sh` 准規格站把寫出來的那一道一起設成 `true`；還沒寫出來的照樣不准，`preapproved` 本身它改不了也刪不了。寫 `preapproved` 的只有 `approve-spec.sh <feature> all`。
 
 **關卡的標籤也一樣。** `fac-gate-*` 決定一筆任務停不停，而工人拿得到 `gh issue edit`。工人結束時派工比一次，這一筆的模式標籤變鬆了就改回去，`fac-gate-reviewed` 一律撕掉（腳手架 #188）。變嚴的留著，分不出的停下來等廠主（腳手架 #211）。它擋不到工人改別筆任務的標籤：同一個權杖，GitHub 上分不出是誰貼的。
