@@ -7,6 +7,7 @@
     "address": "{{PREVIEW_ADDRESS}}",
     "ready_timeout_seconds": 600,
     "ready_selector": null,
+    "max_diff_ratio": 0.01,
     "scenarios": []
   },
 
