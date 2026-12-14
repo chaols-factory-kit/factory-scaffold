@@ -206,6 +206,7 @@
 | `preview.up_command` | 3.1 | 從乾淨的 checkout 在容器裡起預覽的那一個指令 |
 | `preview.address` | 3.1 | 起來之後打哪裡。只在那台 CI 機器上有效 |
 | `preview.ready_timeout_seconds` | 3.2 | 等預覽起來，等多久 |
+| `preview.ready_selector` | `fac-verify` 5.1 | 畫面讀完了才出現的那個東西的選擇器。驗證站每次截圖前等它。沒有就填 `null` |
 | `preview.scenarios[]` | `fac-verify` 3.5.2 | 預覽造得出哪些情境。每一條 `name`、`how`、`from`。一開始是空的 |
 | `seed.reset_command` | 3.3 | 把產品回到已知狀態的那個指令 |
 | `seed.ready_check` | 3.3 | 怎麼確認重置做完了 |
