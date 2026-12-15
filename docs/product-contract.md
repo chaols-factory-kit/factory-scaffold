@@ -207,7 +207,7 @@
 | `preview.address` | 3.1 | 起來之後打哪裡。只在那台 CI 機器上有效 |
 | `preview.ready_timeout_seconds` | 3.2 | 等預覽起來，等多久 |
 | `preview.ready_selector` | `fac-verify` 5.1 | 畫面讀完了才出現的那個東西的選擇器。驗證站每次截圖前等它。沒有就填 `null` |
-| `preview.max_diff_ratio` | `fac-verify` 5.1 | 兩次比對，不同的像素佔整張的比例在這以內算一致。預設 `0.01`。填 `0` 就是逐像素一致才算。沒有這一欄當成 `0.01` |
+| `preview.max_diff_ratio` | `fac-verify` 5.1 | 兩次比對，不同的像素佔整張的比例在這以內算一致。預設 `0.01`。填 `0` 就是逐像素一致才算。沒有這一欄當成 `0.01`。兩張尺寸不同時不看它，一律算不一致（腳手架 #256） |
 | `preview.scenarios[]` | `fac-verify` 3.5.2 | 預覽造得出哪些情境。每一條 `name`、`how`、`from`。一開始是空的 |
 | `seed.reset_command` | 3.3 | 把產品回到已知狀態的那個指令 |
 | `seed.ready_check` | 3.3 | 怎麼確認重置做完了 |
