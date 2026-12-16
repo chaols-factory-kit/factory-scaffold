@@ -29,3 +29,5 @@
 .factory/deploy/
 # 驗證站的證據（錄影、截圖）。這台機器上的事，PR 留言連到它。錄影進版本控制會把 repo 撐大。
 .factory/evidence/
+# 控制台看這座工廠時寫的請求日誌（factory-console #251）。這台機器上的事，不進版本控制（腳手架 #266）。
+.factory/monitor/
