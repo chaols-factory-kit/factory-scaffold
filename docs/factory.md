@@ -1254,7 +1254,7 @@ repo 搬過家的話，`gh api` 的 `{owner}/{repo}` 會解成舊的路徑。`GE
 
 1. 讀留言作者的地方要同時認得 App 與廠主兩個帳號，舊留言照樣算數。factory-console 只認一個設定的帳號寫的風險說明與證據，換了作者就會把真的標成冒名（factory-console #1434）。
 2. 分支保護、merge queue、帳本直推的例外如果是照廠主帳號給的，App 要另外給（5.5.5.10）。
-3. App 只裝在這一個 repo，權限給 issues、pull requests、contents、checks 讀寫。
+3. App 只裝在這一個 repo，權限給 issues、pull requests、contents、checks 讀寫。**不給 Workflows**：工人改得了 `.github/workflows/`，就改得掉擋它的那一道檢查。那種檔案由廠主放（腳手架 #270）。
 4. 工人映像要重建一次：`gh-shim.sh` 是新加的。
 
 #### 5.5.5.5 還沒做的
