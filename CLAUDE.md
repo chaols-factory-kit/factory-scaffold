@@ -134,6 +134,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | `scripts/upgrade-factory.py` | 把一座工廠的共用層升級到腳手架現在的 commit。在對話裡跑，不開任務 | `python3 scripts/upgrade-factory.py <工廠 worktree> --check` |
 | `scripts/new-factory.sh` | 從範本產生一座工廠。只做第 2 站的機械部分 | `bash -n scripts/new-factory.sh` |
 | `scripts/dispatch.py` | 派工。它是派工表唯一的機器可讀副本 | `python3 scripts/dispatch.py table` |
+| `scripts/attach-console.sh` | 給一座工廠附加控制台。下載、核對、交給 release 裡的 `cli.mjs` | `bash -n scripts/attach-console.sh` |
 
 三支都刻意寫成**沒有相依套件**：bash、python3 標準庫、git、`gh`。
 
@@ -146,8 +147,9 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | `dispatch.py` 的 `DISPATCH` 表 | `docs/factory.md` 5.5 的派工表。兩邊是同一張表 |
 | `shared-hashes.py` 的共用判定 | `docs/skills-layering.md` 第 2 節與 6.1 |
 | `new-factory.sh` 填哪些佔位符 | `docs/factory-setup.md` 第 2 節。它只填腳手架自己知道的那三個 |
+| `attach-console.sh` 怎麼叫 `cli.mjs` | `docs/factory.md` 2.1 的「控制台」。旗標是控制台 repo 定的，對它的 `deploy/README.md` |
 
-**不要讓腳本替廠主猜答案。** `new-factory.sh` 只填版本、commit 與時間戳，其餘佔位符留著給第 1 到第 4 站問。
+**不要讓腳本替廠主猜答案。** `new-factory.sh` 只填版本、commit 與時間戳，其餘佔位符留著給第 1 到第 4 站問。`attach-console.sh` 的版本由廠主給，不挑最新。
 
 ---
 
@@ -278,7 +280,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | **每一站的工具權限不一樣**，清單在共用的 `.factory/tools.json` | 工具不給是架構層，skill 裡寫「不要改」是 skill 層。往上推兩層。審查站因此拿不到 `Write` 與 `Edit`。見 `docs/security.md` 3.6 |
 | `dispatch.py` **複製進工廠的 `.factory/`**，當整檔共用 | 不然那座工廠沒有腳手架在旁邊就動不了，而第 6 站的骨架是「交出去的是一座會驗證自己的工廠」 |
 | **第一個產品是控制台。** 一個本機跑的網頁工具，讓廠主在一個地方看工廠的狀態並做關卡上的決定 | 廠主真的想要它，所以他會真的在意產出對不對。而且它沒有終端使用者、不存別人的資料，是合約最便宜的那種產品 |
-| 控制台**同時是產品也是工廠的依賴**，分界線在 release | 原始碼是一座工廠的產品，用它自己的技術棧；release 是工廠基礎設施，附加在 `.factory/console/` 並進 `.gitignore`。見 `docs/factory.md` 2.1 |
+| 控制台**同時是產品也是工廠的依賴**，分界線在 release | 原始碼是一座工廠的產品，用它自己的技術棧；release 是工廠基礎設施，~~附加在 `.factory/console/` 並進 `.gitignore`~~ 裝在 repo 外面（2026-12-16 #265）。見 `docs/factory.md` 2.1 |
 | 控制台**不存狀態**。動作一律落成 GitHub 事件 | 第二個按核准的地方等於兩個狀態真相，而上線站把合併當成點頭 |
 | 控制台自己那座工廠**用上一個 release 來做下一版** | 壞掉的新版不會關掉關卡。編譯器就是這樣長出來的 |
 | **GitHub 永遠是 L3 關卡的基準實作** | release 可能壞、廠主可能沒 host 起來。控制台是客戶端，不是唯一入口 |
@@ -751,6 +753,17 @@ factory-console 回報的一筆。
 | `fac-evidence` **找不到 PR 或 PR 關了**，在任務上說一次。讀不到 GitHub 不算 | 以前只印。任務看起來有人在處理，其實沒有人會動它 |
 | 任務**離開 `fac-evidence` 就忘掉上一次停下來的理由** | 廠主手動退回、重跑後停在同一個理由，舊留言比最新的標籤早，看起來沒停 |
 
+控制台發了 release 機制（factory-console #1470），腳手架這一邊接上。
+
+| 決定 | 理由 |
+|---|---|
+| **附加控制台是第 6 站的一格可選**，預設不附加。`scripts/attach-console.sh <工廠目錄> <版本> <控制台的 repo>`：下載、核對雜湊、交給 release 裡的 `cli.mjs install`，其餘由它寫 | 廠主定的：一座工廠一份、只給自己的 Linux 加 systemd、固定版本按了才升。腳本不在 `new-factory.sh` 裡：那時還沒有 origin，`cli.mjs` 推不出要看哪個 repo（#265） |
+| **release 裝在 repo 外面**（`~/.local/share/factory-console-<識別>/`），不在 `.factory/console/`。範本的 `.gitignore` 拿掉那一條、`manifest.json` 拿掉 `console.path` | 那是控制台那一側定的。好處是工人碰不到它、埠與服務檔留在機器上 |
+| **`console.version` 是 `null` 就是沒附加**，不再是佔位字 | 不附加是合法的終點，關卡照樣走 GitHub。留佔位字的話它永遠列在「還沒填」 |
+| 附加、升級、退回改了 `manifest.json`，**要開 PR 合併**。腳本印出來，不替廠主 commit | 沒合併之前工作目錄有改動，派工不 pull |
+| 升級與退回**用裝好的 `cli.mjs`**，腳手架不包一層、不抄步驟 | 旗標是控制台定的，抄一份就會過時 |
+| 發 release 的 repo 用 **`--from`** 交給 `cli.mjs`，跟工廠的 repo 分開 | `cli.mjs` 原本拿同一個 `--repo` 下載 release 又寫進設定，掛到別座工廠會去那座工廠找 release。控制台那一邊開了任務修（factory-console #1549） |
+
 factory-console 的廠主在對話裡定的一條。
 
 | 決定 | 理由 |
@@ -837,7 +850,7 @@ factory-scaffold/
   CLAUDE.md                     本檔
   docs/                         六份設計
   template/                     工廠範本。腳手架的產出就是它的複製品
-    .gitignore                  ✓ 一條：.factory/console/ 不進版本控制
+    .gitignore                  ✓ 這台機器上的事不進版本控制
     CLAUDE.md                   ✓ 工廠的操作手冊。含 fac:shared 區
     CONTEXT.md                  ✓ 工廠的名詞表。含 fac:shared 區
     SPEC.md                     ✓ 白話規格範本。含四題的答案
@@ -886,6 +899,7 @@ factory-scaffold/
     shared-hashes.py            ✓ 共用檔案的雜湊。建廠寫、升級比對
     new-factory.sh              ✓ 產生一座工廠
     dispatch.py                 ✓ 派工。複製進每座工廠的 .factory/
+    attach-console.sh           ✓ 建廠第 6 站附加控制台
 
 ../<工廠名>/                     產生出來的工廠，在隔壁
 ```

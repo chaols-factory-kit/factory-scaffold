@@ -63,7 +63,7 @@
 | 驗證站跑在哪 | 跟預覽同一台 CI 機器 |
 | 記憶層 | repo 裡的檔案 |
 | 證據存放 | `.factory/evidence/pr-<編號>/<commit 前七碼>/` |
-| 廠主的控制台 | 一個 release，附加在 `.factory/console/`。版本記在 manifest。見下面 |
+| 廠主的控制台 | 一個 release，裝在 repo 外面，一座工廠一份。版本記在 manifest。見下面 |
 | 操作產品與錄影的工具 | Playwright。見 2.2 |
 | 排程 | **不是一個服務。** 派工從工廠帳本推算。見 2.3 |
 | 動作紀錄的格式 | **OpenTelemetry 的 span。** 存在哪可選，預設存在 repo 裡。見 2.5 |
@@ -161,7 +161,7 @@ flowchart LR
 | | 是什麼 | 誰維護 | 在版本控制裡嗎 |
 |---|---|---|---|
 | **原始碼** | 一座工廠的產品。走完整的產品產線 | 那座工廠 | 是，在它自己的 repo |
-| **release** | 工廠基礎設施 | 腳手架建廠時附加進去 | **不是。進 `.gitignore`** |
+| **release** | 工廠基礎設施 | 建廠第 6 站附加，廠主下指令才升 | **不是。裝在 repo 外面** |
 
 這樣兩邊的規則都不用妥協：
 
@@ -169,6 +169,40 @@ flowchart LR
 - release 是依賴，所以它不走共用層的雜湊比對 —— 它不在版本控制裡。**改記版本**
 
 所以 `manifest.json` 多一格 `console.version`。升級控制台等於換那個 release，而那跟共用層的升級是兩條獨立的路。
+
+##### 怎麼附加、升級、退回
+
+廠主 2026-12-16 定了三件（腳手架 #265、factory-console #1470）：
+
+| 題目 | 定了 |
+|---|---|
+| 一台機器看好幾座工廠 | **一座工廠一份控制台。** 埠錯開，各自升級 |
+| 給誰裝 | 只有廠主自己的機器：Linux 加 systemd user 服務 |
+| 新版怎麼上去 | **固定版本，廠主下指令才升。** 不自動跟最新 |
+
+release 發在控制台那個 repo 的 GitHub Releases，一個 `.tgz` 加一個 `.sha256`。裡面帶一支 `cli.mjs`，安裝、升級、退回都是它。
+
+| 動作 | 指令 | 做什麼 |
+|---|---|---|
+| 附加 | 腳手架的 `scripts/attach-console.sh <工廠目錄> <版本> <控制台的 repo>` | 下載、核對雜湊、交給 release 裡的 `cli.mjs install`。它寫設定檔、服務檔、挑埠，再寫 `console.version` |
+| 升級 | 裝好的 `cli.mjs update --factory <工廠目錄> --version <版本>` | 不給版本就只列出可用的。重起後沒回應就自動切回舊版 |
+| 退回 | 裝好的 `cli.mjs rollback --factory <工廠目錄>` | 跟上一版互換，不連網 |
+
+裝好的那一份在 `~/.local/share/factory-console-<識別>/`。步驟細節在控制台 repo 的 `deploy/README.md`「掛到別座工廠」那一節，腳手架不抄一份 —— 抄了就會過時。
+
+**release 裝在 repo 外面。** 原本設計附加在 `.factory/console/` 並進 `.gitignore`。改到外面有三個好處：
+
+| | |
+|---|---|
+| 工人碰不到 | worktree 與 container 都不掛它。工人改不了廠主做關卡決定的那個工具 |
+| 機器上的事留在機器上 | 埠、服務檔、`local_path` 是這台機器的，不該進 repo |
+| 一座工廠可以有好幾個 checkout | 控制台綁的是工廠的路徑，不是 repo 裡某個目錄 |
+
+**`console.version` 是 `null` 就是沒附加。** 不附加也行：關卡照樣走 GitHub，見下面。
+
+**附加、升級、退回都會改 `manifest.json`，要開 PR 合併。** 那是 repo 裡的檔案。沒合併之前工作目錄有改動，派工不 pull（5.5.2）。`console.version` 不在雜湊守的範圍，升級共用層時原樣保留。
+
+**控制台自己那座工廠不走這一條。** 它走自己的自動更新：合併進預設分支就換版。
 
 ##### 自我參照用上一個 release 解
 
