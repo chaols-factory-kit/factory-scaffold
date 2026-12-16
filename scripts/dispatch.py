@@ -366,6 +366,10 @@ def github_budget(factory: Path, conf, quota="讀"):
 ROUNDS_FILE = ".factory/dispatch-rounds.jsonl"
 # 留幾天。factory.json 的 dispatch.round_log_days 有給就蓋過它。一分鐘一行，30 天約 4 萬行、20 MB 以內。
 ROUND_LOG_DAYS = 30
+# 證據照 commit 分資料夾：.factory/evidence/pr-<編號>/<commit 前七碼>/（腳手架 #263）。
+# 每個 PR 最後一次的一直留，更早的留這麼多天。factory.json 的 dispatch.evidence_keep_days 有給就蓋過它。
+EVIDENCE_KEEP_DAYS = 30
+SHA_DIR_RE = re.compile(r"^[0-9a-f]{7}$")
 # 停派的原因。固定這幾種，控制台照它分顏色。
 HALT_REASONS = {
     "github-quota": "GitHub 額度低於門檻",
@@ -1402,8 +1406,52 @@ def overlay_shared(factory: Path, tree: Path):
         print(f"       PR 分支的共用檔案是舊版，換成 {base} 的 {len(changed)} 個（不 commit）")
 
 
+def commit_dirs(pr_dir: Path):
+    """pr-<編號>/ 底下照 commit 分的資料夾，舊的在前。舊格式（直接放在 pr-<編號>/）沒有這一層，回空的。"""
+    if not pr_dir.is_dir():
+        return []
+    dirs = [d for d in pr_dir.iterdir() if d.is_dir() and SHA_DIR_RE.match(d.name)]
+    return sorted(dirs, key=lambda d: d.stat().st_mtime)
+
+
+def evidence_dir(factory: Path, pr, head: str = ""):
+    """這個 PR 要看的那一份證據（腳手架 #263）。
+
+    有 head 而它的資料夾在，就是它；不然是最後搬回來的那一份；都沒有就是舊格式的 pr-<編號>/ 本身。
+    舊的資料夾不搬，照原路徑讀得到。"""
+    base = factory / EVIDENCE_DIR / f"pr-{pr}"
+    if head and (base / head[:7]).is_dir():
+        return base / head[:7]
+    dirs = commit_dirs(base)
+    return dirs[-1] if dirs else base
+
+
+def trim_evidence(factory: Path, conf):
+    """每個 PR 最後一次的證據一直留，更早的過了保留天數就刪（腳手架 #263）。舊格式的不動。"""
+    days = (conf.get("dispatch") or {}).get("evidence_keep_days", EVIDENCE_KEEP_DAYS)
+    root = factory / EVIDENCE_DIR
+    try:
+        cutoff = time.time() - float(days) * 86400
+        prs = [p for p in root.iterdir() if p.is_dir() and p.name.startswith("pr-")]
+    except (OSError, ValueError, TypeError):
+        return
+    gone = 0
+    for pr in prs:
+        for d in commit_dirs(pr)[:-1]:
+            try:
+                if d.stat().st_mtime < cutoff:
+                    shutil.rmtree(d)
+                    gone += 1
+            except OSError:
+                continue
+    if gone:
+        print(f"證據   刪掉 {gone} 份超過 {days} 天、不是最後一次的證據")
+
+
 def keep_verify_script(tree: Path, src: Path):
-    """驗證站的操作腳本、設定檔與基準圖，複製進每一個 pr-<編號>/script/（腳手架 #259）。
+    """驗證站的操作腳本、設定檔與基準圖，複製進這一次的證據旁邊的 script/（腳手架 #259）。
+
+    這一次的證據是 pr-<編號>/<commit 前七碼>/（腳手架 #263）。驗證站照舊格式寫的話，放在 pr-<編號>/script/。
 
     它們在 .factory/tmp/，worktree 一丟就沒了。只在完整連跑時出現的錯，實作站沒有那支腳本就重現不了。
     設定檔寫 testDir: __dirname，所以三樣放在一起還是跑得起來。tmp 裡別的檔案不搬。"""
@@ -1415,7 +1463,7 @@ def keep_verify_script(tree: Path, src: Path):
     for pr in src.glob("pr-*"):
         if not pr.is_dir():
             continue
-        dst = pr / VERIFY_SCRIPT_DIR
+        dst = (commit_dirs(pr) or [pr])[-1] / VERIFY_SCRIPT_DIR
         if dst.exists():
             shutil.rmtree(dst)
         dst.mkdir(parents=True)
@@ -1430,7 +1478,7 @@ def verify_handoff(factory: Path, tree: Path, pr: int):
 
     Playwright 失敗時寫的 error-context.md 有測試原始碼、卡在哪一行、當下的頁面內容。
     以前它跟著證據搬回工廠，卻沒有人告訴實作站，實作站重現不了就停下來要腳本。"""
-    src = factory / EVIDENCE_DIR / f"pr-{pr}"
+    src = evidence_dir(factory, pr)
     if not src.is_dir():
         return []
     picked = [f for f in (src / VERIFY_SCRIPT_DIR).rglob("*") if f.is_file()] if (src / VERIFY_SCRIPT_DIR).is_dir() else []
@@ -1449,22 +1497,23 @@ def verify_handoff(factory: Path, tree: Path, pr: int):
     return sorted(out)
 
 
-def diff_images(factory: Path, pr) -> int:
-    """工廠的證據目錄裡，這個 PR 有幾張差異圖（toHaveScreenshot 不一致時寫的 -diff.png）。"""
-    src = factory / EVIDENCE_DIR / f"pr-{pr}"
+def diff_images(factory: Path, pr, head: str = "") -> int:
+    """工廠的證據目錄裡，這個 PR 這一份證據有幾張差異圖（toHaveScreenshot 不一致時寫的 -diff.png）。"""
+    src = evidence_dir(factory, pr, head)
     return sum(1 for _ in src.rglob("*-diff.png")) if src.is_dir() else 0
 
 
-def mismatch_reason(factory: Path, pr, evidence: str):
+def mismatch_reason(factory: Path, pr, evidence: str, head: str = ""):
     """驗證站寫了「兩次比對不一致：是」時，停下來的理由。沒寫回空字串。
 
     有差異圖才叫廠主看差異圖。沒有的話多半是要比的東西在比對頁沒出現，那不是不一致（腳手架 #258）。
     照樣停：派工分不出是產品壞了還是驗證站的腳本錯了，但理由要照實寫。"""
     if not MISMATCH_RE.search(evidence):
         return ""
-    if diff_images(factory, pr):
+    if diff_images(factory, pr, head):
         return "驗證站兩次比對不一致，要你看差異圖"
-    return (f"驗證站寫了兩次比對不一致，但 {EVIDENCE_DIR}/pr-{pr}/ 裡沒有差異圖。"
+    where = evidence_dir(factory, pr, head).relative_to(factory).as_posix()
+    return (f"驗證站寫了兩次比對不一致，但 {where}/ 裡沒有差異圖。"
             "多半是要比的東西沒出現，不是不一致：看證據留言，產品壞了就說退回")
 
 
@@ -1480,12 +1529,20 @@ def drop_verify_tree(factory: Path, tree: Path):
             dst = factory / EVIDENCE_DIR
             dst.mkdir(parents=True, exist_ok=True)
             for item in src.iterdir():
-                target = dst / item.name
-                if target.is_dir():
-                    shutil.rmtree(target)
-                elif target.exists():
-                    target.unlink()
-                shutil.move(str(item), str(target))
+                if item.is_dir() and commit_dirs(item):
+                    # 新格式：pr-<編號>/<commit>/。只換同一個 commit 的那一份，別次的留著（腳手架 #263）。
+                    moved = [(c, dst / item.name / c.name) for c in commit_dirs(item)]
+                    (dst / item.name).mkdir(parents=True, exist_ok=True)
+                else:
+                    moved = [(item, dst / item.name)]
+                for one, target in moved:
+                    if target.is_dir():
+                        shutil.rmtree(target)
+                    elif target.exists():
+                        target.unlink()
+                    shutil.move(str(one), str(target))
+                    # 「最後一次」照搬回來的時間算，不照檔案寫的時間。
+                    os.utime(target)
     git(["worktree", "remove", "--force", str(tree)], factory, check=False)
 
 
@@ -2294,7 +2351,7 @@ def nothing_to_see(factory: Path, outcomes, number: int, rule):
     bodies = [c.get("body") or "" for c in d.get("comments") or []]
     risk = next((b for b in reversed(bodies) if b.startswith(RISK_HEAD)), "")
     evidence = next((b for b in reversed(bodies) if b.startswith(EVIDENCE_HEAD)), "")
-    why = mismatch_reason(factory, d.get("number") or "", evidence)
+    why = mismatch_reason(factory, d.get("number") or "", evidence, d.get("headRefOid") or "")
     if why:
         return None, why
     if not NO_SCREEN_RE.search(evidence):
@@ -3183,7 +3240,7 @@ def autopilot_merge(factory: Path, ap, number: int, outcomes=None):
     bodies = [c.get("body") or "" for c in d.get("comments") or []]
     risk = next((b for b in reversed(bodies) if b.startswith(RISK_HEAD)), "")
     evidence = next((b for b in reversed(bodies) if b.startswith(EVIDENCE_HEAD)), "")
-    why = mismatch_reason(factory, d.get("number") or "", evidence)
+    why = mismatch_reason(factory, d.get("number") or "", evidence, head_full)
     if why:
         # 不分模式一律停：可能是產品不穩定，也可能是容許清單漏了，兩種處理不同，要人看差異圖（腳手架 #240）。
         return "stop", why
@@ -3739,6 +3796,7 @@ def main(argv):
             return 0
         recover(factory, state, outcomes)
         trim_rounds(factory, conf)
+        trim_evidence(factory, conf)
 
     worker = os.environ.get("FAC_WORKER_CMD") or conf["worker"]["command"]
     conf = fresh_conf(factory, conf)

@@ -62,7 +62,7 @@
 | 預覽 | **CI 上的一次性容器。** 每個 PR 一個，從那個 commit 建，job 結束整台機器丟掉。見下面 |
 | 驗證站跑在哪 | 跟預覽同一台 CI 機器 |
 | 記憶層 | repo 裡的檔案 |
-| 證據存放 | `.factory/evidence/pr-<編號>/` |
+| 證據存放 | `.factory/evidence/pr-<編號>/<commit 前七碼>/` |
 | 廠主的控制台 | 一個 release，附加在 `.factory/console/`。版本記在 manifest。見下面 |
 | 操作產品與錄影的工具 | Playwright。見 2.2 |
 | 排程 | **不是一個服務。** 派工從工廠帳本推算。見 2.3 |
@@ -1089,7 +1089,7 @@ GitHub 出錯就隔 10、60、180 秒再試。推送不 force，被拒就停。�
 |---|---|
 | 實作 | 各在自己的 worktree |
 | 審查 | 只讀 |
-| 驗證 | 各在自己的 `verify-<編號>` worktree 與自己的 container。預覽的埠在 container 的網路裡，不會撞。證據在 `pr-<編號>/` 底下，一次搬一筆（腳手架 #128） |
+| 驗證 | 各在自己的 `verify-<編號>` worktree 與自己的 container。預覽的埠在 container 的網路裡，不會撞。證據在 `pr-<編號>/<commit 前七碼>/` 底下，一次搬一筆（腳手架 #128）。同一個 commit 才蓋掉，每個 PR 最後一次的一直留，更早的留 `dispatch.evidence_keep_days` 天（腳手架 #263） |
 | 規格 | 各在自己的 worktree，停在 `spec/<編號>` 分支，也只推那一條（腳手架 #172） |
 
 其他站跑在主 checkout，照舊一次一個：它們在工作目錄裡寫。它們可以跟能並行的站同時跑，但兩個主 checkout 上的工人不同時跑。輸出每一行前面標任務編號。
@@ -1298,7 +1298,7 @@ repo 搬過家的話，`gh api` 的 `{owner}/{repo}` 會解成舊的路徑。`GE
 | PR 的 head 跟驗證站錄的不是同一個，就停 | 不知道它看的是不是現在這一版 |
 | 同一個 head 退回過一次就停。**共用同一個計數** | 擋住繞圈 |
 | 5.1 比對時要比的東西在比對頁沒出現，也走這一條，不寫不一致（腳手架 #258） | 沒有兩張圖可以比，停在看證據等廠主看差異圖，差異圖卻不存在 |
-| **派工把驗證站的腳本與失敗現場交給實作站**（腳手架 #259）。驗證站的 worktree 丟掉之前，派工把 `.factory/tmp/` 的腳本、設定檔與 `snapshots/` 複製進 `.factory/evidence/pr-<編號>/script/`。下一次派實作站，派工把它與 Playwright 的 `error-context.md` 放進 worktree 的 `.factory/tmp/verify/`，路徑寫在 `rework.md` | 只在完整連跑時出現的錯，實作站從頭寫腳本重現不了，每次停下來要那支腳本 |
+| **派工把驗證站的腳本與失敗現場交給實作站**（腳手架 #259）。驗證站的 worktree 丟掉之前，派工把 `.factory/tmp/` 的腳本、設定檔與 `snapshots/` 複製進 `.factory/evidence/pr-<編號>/<commit 前七碼>/script/`。下一次派實作站，派工把它與 Playwright 的 `error-context.md` 放進 worktree 的 `.factory/tmp/verify/`，路徑寫在 `rework.md` | 只在完整連跑時出現的錯，實作站從頭寫腳本重現不了，每次停下來要那支腳本 |
 
 實作站拿得到 `preview.sh` 與映像裡的 `playwright`，所以退回去之後它重現得了（腳手架 #218，`fac-implement` 3.1.1.2）。證據照舊只由驗證站產。
 
@@ -1559,7 +1559,7 @@ flowchart TD
 | 起點的 commit | PR 的 base |
 | 任務內文 | 入口站引用的廠主原話 |
 | 參考答案 | 最後合併的那個 PR |
-| 當時的證據 | `.factory/evidence/pr-<編號>/` |
+| 當時的證據 | `.factory/evidence/pr-<編號>/<commit 前七碼>/` |
 
 **所以重播集不用另外標註，它是帳本的副產品。** 這也是它的價值：程式碼會過時，這批案例不會。
 
