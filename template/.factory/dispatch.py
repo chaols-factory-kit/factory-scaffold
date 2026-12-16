@@ -1084,6 +1084,28 @@ def current_signature(factory: Path, number: int):
     return sig
 
 
+def ask_section(tail):
+    """工人最後的輸出裡「## 要廠主決定」那一段，跟其餘的輸出。沒有那一段回 ("", tail)（腳手架 #262）。
+
+    那一段到下一個二級標題（通常是「## 工廠回饋」）為止，三級的「### 選項」算在裡面。
+    有好幾段取最後一段：前面的多半是工人引用的舊問題。"""
+    starts = [i for i, l in enumerate(tail) if ASK_RE.match(l) and l.lstrip().startswith("## ")]
+    if not starts:
+        return "", tail
+    i = starts[-1]
+    j = next((k for k in range(i + 1, len(tail)) if tail[k].startswith("## ")), len(tail))
+    return "\n".join(tail[i:j]).strip(), tail[:i] + ["（「要廠主決定」那一段搬到上面了）"] + tail[j:]
+
+
+def defang(text: str) -> str:
+    """工人寫的字移出程式碼區塊之前，拿掉會自己動的東西（腳手架 #262）。
+
+    區塊裡什麼都不會渲染；搬出來之後圖片會被 GitHub 抓（網址裡帶得出資料）、@ 會通知人、
+    HTML 會渲染。工人讀過別人寫的字，這一則是它往外寫字的出口，只留要人點才會動的連結。"""
+    text = text.replace("![", "!\u200b[").replace("<", "&lt;")
+    return re.sub(r"@(?=[A-Za-z0-9])", "@\u200b", text)
+
+
 def report(factory: Path, number: int, skill: str, result: str, code: int, tail, blocked, moved=None, extra=""):
     """派工替工人貼一則留言。工人不需要權限，失敗也看得見（#6、#18）。
 
@@ -1098,6 +1120,10 @@ def report(factory: Path, number: int, skill: str, result: str, code: int, tail,
                "派工停下來，不再重派。先看這台機器怎麼了。",
     }[result]
     body = head + "\n" + (f"\n{extra}\n" if extra else "")
+    ask, tail = ask_section(tail) if result != "advanced" else ("", tail)
+    if ask:
+        # 問題放在最前面、不包在程式碼區塊裡，表格與標題才會排版，控制台也照標題取得到（腳手架 #262）。
+        body += "\n" + defang(ask) + "\n"
     if blocked:
         rows = "\n".join(f"| `{b.replace('|', '¦').replace('`', 'ˋ')[:200]}` |" for b in blocked[:30])
         body += (f"\n被擋下的動作（從動作紀錄來，不是工人自述）：\n\n| 動作 |\n|---|\n{rows}\n")
@@ -1107,7 +1133,7 @@ def report(factory: Path, number: int, skill: str, result: str, code: int, tail,
                  f"然後把標籤換回 `{back}`。派工會把那些抄給下一個工人。\n")
     if result != "advanced":
         text = "\n".join(tail)[-6000:] or "（沒有留下輸出）"
-        body += (f"\n下面是它最後的輸出。派工不會再派這一筆，"
+        body += (f"\n下面是它最後的輸出{'（執行紀錄）' if ask else ''}。派工不會再派這一筆，"
                  f"直到它的標籤或規格變了。\n\n~~~~text\n{text}\n~~~~\n")
     tmp = factory / ".factory" / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
