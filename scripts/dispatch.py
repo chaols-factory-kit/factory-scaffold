@@ -377,6 +377,7 @@ HALT_REASONS = {
     "code-changed": "dispatch.py 換了新版，等手上的工人結束",
     "max-starts": "這一次 run 起的工人到上限了",
     "docker-down": "Docker 連不到，工人起不來",
+    "github-app": "設了 GitHub App 卻換不到權杖",
 }
 
 
@@ -427,6 +428,45 @@ def memory_use():
         return {"used": (kb["MemTotal"] - kb["MemAvailable"]) * 1024, "total": kb["MemTotal"] * 1024}
     except (OSError, ValueError, KeyError, IndexError):
         return None
+
+
+APP_TOKEN = ".factory/app-token.py"
+_app_warned = False
+
+
+def use_app_identity(factory: Path):
+    """派工與它起的工人用 GitHub App 的身分（腳手架 #261）。回一句問題，沒有問題回空字串。
+
+    設了就把權杖與 bot 的 git 作者放進環境變數：派工自己叫的 gh 與 git、它起的工人都繼承。
+    每一次重排都叫一次：權杖一小時過期，app-token.py 剩不到十分鐘才換新的，平常只讀快取。
+    沒有設就照舊用這台機器登入的帳號，一輪印一次警告，不擋。
+    設了卻換不到，不退回廠主的帳號：那樣做的事看起來像廠主親手做的，正是要避免的那一枚假章。"""
+    global _app_warned
+    script = factory / APP_TOKEN
+    if not script.is_file():
+        return ""
+    done = subprocess.run([sys.executable, str(script), str(factory)], capture_output=True, text=True)
+    if done.returncode == 2:
+        if os.environ.pop("FAC_GH_APP", None):
+            # 跑到一半拿掉了 App 的設定：上一次放進去的權杖與作者也拿掉。
+            for k in ("GH_TOKEN", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+                os.environ.pop(k, None)
+        if not _app_warned:
+            print("身分   沒有設 GitHub App：派工與工人用這台機器登入的帳號，GitHub 上分不出是你還是工廠做的。"
+                  "見腳手架的 docs/factory.md 5.5.11")
+            _app_warned = True
+        return ""
+    if done.returncode != 0:
+        return (done.stderr.strip() or done.stdout.strip() or "app-token.py 失敗了").splitlines()[-1]
+    os.environ["GH_TOKEN"] = done.stdout.strip()
+    os.environ["FAC_GH_APP"] = "1"
+    who = subprocess.run([sys.executable, str(script), str(factory), "--identity"], capture_output=True, text=True)
+    if who.returncode != 0 or "\t" not in who.stdout:
+        return (who.stderr.strip() or "讀不到 App 的 bot 帳號").splitlines()[-1]
+    name, email = who.stdout.strip().split("\t", 1)
+    for k in ("GIT_AUTHOR", "GIT_COMMITTER"):
+        os.environ[f"{k}_NAME"], os.environ[f"{k}_EMAIL"] = name, email
+    return ""
 
 
 def log_round(factory: Path, quota, running: int, started: int, halt=None):
@@ -3820,6 +3860,12 @@ def main(argv):
             # 派工被砍掉，工人還活著。現在復原會對同一筆起第二個工人。
             print(f"復原   上一輪派工不在了，但它起的工人還在跑：{'、'.join(alive)}。等它結束，這一輪不派")
             return 0
+        app = use_app_identity(factory)
+        if app:
+            print(f"身分   {app}。這一輪不派，不退回你的帳號")
+            if only is None:
+                log_round(factory, rate_limits(factory), 0, 0, "github-app")
+            return 0
         recover(factory, state, outcomes)
         trim_rounds(factory, conf)
         trim_evidence(factory, conf)
@@ -3891,6 +3937,17 @@ def main(argv):
                 continue
             low = None
             was, down = down, docker_down(conf) if action == "run" else None
+            if action == "run" and not down:
+                app = use_app_identity(factory)
+                if app:
+                    if logging:
+                        log_round(factory, quota, len(running), 0, "github-app")
+                    print(f"\n身分   {app}。不派新的工人")
+                    first = False
+                    if not running:
+                        break
+                    settle(running, results)
+                    continue
             if down:
                 if logging:
                     log_round(factory, quota, len(running), 0, "docker-down")

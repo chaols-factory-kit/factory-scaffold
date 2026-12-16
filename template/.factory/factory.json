@@ -15,6 +15,13 @@
     }
   },
 
+  "github_app": {
+    "app_id": null,
+    "installation_id": null,
+    "key_file": "~/.config/factory/github-app.pem",
+    "note": "派工與工人在 GitHub 上用哪個身分（腳手架 #261）。app_id 是 null 就是沒有設：照舊用這台機器登入的帳號與 ~/.config/factory/gh-token，派工每一輪印一次警告，不擋。設了之後，派工與工人貼的標籤、留言、合併與 commit，作者都是 <app>[bot]；廠主親手做的才是廠主的帳號。派工與工人共用這一個 App。key_file 是 App 的私鑰，放在 repo 外面，只在這台機器上：進 container 的只有 .factory/app-token.py 換好的權杖，一小時過期。設了卻換不到權杖，派工不派、run-worker.sh 不起工人，不退回廠主的帳號。**打開之前先確認讀留言作者的地方（例如控制台）同時認得 App 與廠主兩個帳號**，舊留言照樣算數；分支保護、merge queue 與帳本直推的例外如果是照廠主帳號給的，App 要另外給。步驟見腳手架的 docs/factory.md 5.5.5.11"
+  },
+
   "isolation": {
     "worktree_root": "../.worktrees",
     "remove_after": true,
