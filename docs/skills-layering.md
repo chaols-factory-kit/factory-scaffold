@@ -49,7 +49,7 @@
 
 ### 3.1 共用 skill
 
-產品產線八站與建廠產線六站的 skill 都是共用的：
+產品產線七站、開任務的寫法與外迴圈的 skill 都是共用的：
 
 ```
 fac-intake      fac-triage      fac-spec        fac-implement
