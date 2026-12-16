@@ -1186,7 +1186,47 @@ PR 找不到，或關了沒合併，照舊不派，並印出原因。
 
 量的是派工所在的那個 Linux。派工跑在虛擬機裡（例如 WSL）時，看不到外面那一層用了多少。#207 之前記的行沒有 `machine`。
 
-只放數字與這幾種原因，不放任務內文。哪一筆為什麼沒派照舊只印在輸出裡。cron 叫起的那一輪拿不到鎖就什麼都不做，那幾分鐘由在跑的這一輪記 —— 接力最晚 60 秒繞回來一次。`--only` 與 `plan` 不記。保留 `dispatch.round_log_days` 天（預設 30）：拿到鎖時看第一行，舊了才整份重寫。
+只放數字與這幾種原因，不放任務內文。哪一筆為什麼沒派在下面那個檔案。cron 叫起的那一輪拿不到鎖就什麼都不做，那幾分鐘由在跑的這一輪記 —— 接力最晚 60 秒繞回來一次。`--only` 與 `plan` 不記。保留 `dispatch.round_log_days` 天（預設 30）：拿到鎖時看第一行，舊了才整份重寫。
+
+**每一筆為什麼沒有起工人，寫在 `.factory/dispatch-waiting.json`**（腳手架 #273）。控制台讀它，不用認留言或輸出的字。每一輪整份換掉，不留歷史，不進版本控制。
+
+```json
+{"at": "2026-12-16T04:20:13Z", "tasks": {"1507": {"label": "fac-evidence", "skill": null, "code": "ci-running", "owner": false, "reason": "不派工。autopilot 在等：CI 還在跑。待核准：看證據，然後合併或退回"}}}
+```
+
+| 欄位 | 內容 |
+|---|---|
+| `at` | 這一輪看完的時間，UTC |
+| `label`、`skill` | 看到的標籤、接下來要派的站。`fac-evidence` 而 `skill` 是 `fac-ship`，表示 PR 合併了 |
+| `code` | 下表其中一個。給程式認的，不要改。印出來的字可以改 |
+| `owner` | `true` 是派工不會自己往下走，要人動手 |
+| `reason` | 輸出裡印的那一句 |
+
+| `code` | 意思 | `owner` |
+|---|---|---|
+| `slots-full` | 並行的位子都有工人 | 否 |
+| `main-checkout-busy` | 主 checkout 上有工人，那幾站一次一個 | 否 |
+| `usage-limit` | 等用量上限解除 | 否 |
+| `blocked-by`、`children` | 在等別的任務、在等子任務 | 否 |
+| `ci-running` | CI 還在跑 | 否 |
+| `mergeable-pending` | GitHub 還在算能不能合併 | 否 |
+| `merge-queue` | 在 merge queue 裡，或剛重排 | 否 |
+| `sent-back` | 這一輪退回實作站了 | 否 |
+| `followed-base` | PR 剛跟上預設分支，要重審 | 否 |
+| `unreadable`、`not-ready`、`other` | 這一輪讀不到、準備不成、其他的等。下一輪再看 | 否 |
+| `started` | 同一個狀態派過了，沒有再派 | 否 |
+| `gate` | 停在關卡或不派工的標籤 | 是 |
+| `held` | 派工停手。理由也在任務的留言 | 是 |
+| `worker-failed` | 工人失敗或停下來，標籤沒有換 | 是 |
+| `pr-missing` | PR 關了沒有合併，或真的沒有 PR | 是 |
+| `declarations`、`diverged` | 宣告沒填完、主 checkout 分岔了 | 是 |
+| `station-full` | 同一站起滿了 | 是 |
+
+讀的人要注意三件事：
+
+- **正在跑的不在裡面**，在 `dispatch-running.json`。
+- **先比標籤。** 任務現在的標籤跟 `label` 不一樣，那一筆就過時了。
+- **整座工廠停派的那幾輪不換這個檔案**，`at` 會變舊。為什麼停在 `dispatch-rounds.jsonl` 的 `halt`。`--only` 與 `plan` 也不寫。
 
 cron 留著當保底：接力在跑的時候，cron 那一輪拿不到鎖，什麼都不做；接力結束之後，廠主在 GitHub 上的動作靠下一次被叫醒撿起來。
 
@@ -1290,7 +1330,7 @@ repo 搬過家的話，`gh api` 的 `{owner}/{repo}` 會解成舊的路徑。`GE
 
 **照樣停的：** 右下角、驗證站兩次比對不一致、`fac-needs-info`、`fac-needs-decision`、`fac-wont-do`、工人失敗或停下來、外迴圈。`fac-needs-info` 是任務講不清楚，全自動的話工人只能猜，然後把猜的做出來。`fac-needs-decision` 有一半是疑似指令，那是資安。
 
-停下來的那一筆，派工在任務上留言說為什麼。同一個理由只貼一次，記在 `dispatch-outcome.json` 的 `autopilot`。合併的那一筆，派工在 PR 上留言：落在哪一格、CI、證據的 commit、廠主原話。
+停下來的那一筆，派工在任務上留言說為什麼。同一個理由只貼一次，記在 `dispatch-outcome.json` 的 `autopilot`。任務離開過 `fac-evidence` 就忘掉，重做之後又為了同一個理由停會再說一次（腳手架 #273）。合併的那一筆，派工在 PR 上留言：落在哪一格、CI、證據的 commit、廠主原話。
 
 **規格站要廠主逐條答的那一道，autopilot 不替他答。** 例如照做的設計稿有做不到的地方（`fac-spec` 3.4.1）：規格站在 `spec.json` 寫 `hold`，派工看到就停（腳手架 #120）。入口站列的「不確定的地方」有會改範圍、而沒有人答的題目，也一樣（`fac-spec` 3.5）。分辨站會先問最會改範圍的三題，貼 `fac-needs-info`（`fac-triage` 3.4.3），而 `fac-needs-info` autopilot 本來就不替他答。**有建議又好撤銷的不算在內**，照建議走，見 5.5.7（腳手架 #190）。兩站都問，是因為「廠主原話沒提」被當成答案寫進規格的話，要等子任務都做完才看得到（腳手架 #131）。
 
