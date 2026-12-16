@@ -23,6 +23,7 @@ FAC_WORKER_CMD 有給的話蓋過它，沒給不用給。
 
 import collections
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -603,6 +604,19 @@ def ledger_last_day(factory: Path, section: str):
                       for l in path.read_text(encoding="utf-8").splitlines())
     pool = days if has_section else everywhere
     return max(pool) if pool else None
+
+
+def ledger_digest(factory: Path):
+    """帳本整份的雜湊。監控站停下來時，用它分「帳本完全沒動」與「動了卻沒有量測那一列」（腳手架 #264）。"""
+    path = factory / LEDGER
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
+# 監控停下來的兩種，派工印的字。
+STOPPED_WORDS = {
+    "untouched": "沒有寫進帳本",
+    "no-row": "改了帳本，但「量測」表格沒有今天（UTC）那一列。文字段落不算，見 fac-monitor 3.4",
+}
 
 
 def today():
@@ -3893,7 +3907,6 @@ def settle(running, results):
 
 def code_hash():
     """這支程式在磁碟上的內容。升級換掉它，接力就看得到（腳手架 #176）。"""
-    import hashlib
     try:
         return hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
     except OSError:
@@ -4201,7 +4214,8 @@ def run_monitor(factory: Path, conf, outcomes, worker):
         # 一天只起一次。監控站寫了帳本，明天之前就不到期；沒寫就是它卡住了，要人看，
         # 不要每五分鐘再起一次。
         if last.get("result") != "advanced":
-            word = {"failed": "失敗了", "stopped": "沒有寫進帳本"}.get(last.get("result"), last.get("result"))
+            word = {"failed": "失敗了", "stopped": STOPPED_WORDS.get(last.get("why"), "沒有寫進帳本")}.get(
+                last.get("result"), last.get("result"))
             print(f"監控   今天派過，但工人{word}（{last.get('at', '')}）。要人出手。明天再派")
         return
     wait = limit_cooldown(conf, outcomes)
@@ -4210,6 +4224,7 @@ def run_monitor(factory: Path, conf, outcomes, worker):
         return
     print(f"監控   → fac-monitor")
     before = ledger_last_day(factory, "量測")
+    digest = ledger_digest(factory)
     mark_started(factory, MONITOR_KEY, "fac-monitor")
     try:
         code, tail, blocked = run_worker(worker_argv(worker, "fac-monitor", MONITOR_TASK), factory,
@@ -4223,12 +4238,18 @@ def run_monitor(factory: Path, conf, outcomes, worker):
         result = "failed"
     elif ledger_last_day(factory, "量測") == before:
         # 監控站每輪一定記一列量測（fac-monitor 硬規則 5）。沒記就是停下來了。
+        # 分兩種（腳手架 #264）：帳本完全沒動是工人停在半路；帳本動了、表格卻沒有那一列，
+        # 是它把指標寫成了文字段落。後者要改的是寫法，不是重跑。
         result = "stopped"
     else:
         result = "advanced"
+    why = None
+    if result == "stopped":
+        why = "untouched" if ledger_digest(factory) == digest else "no-row"
     if result in ("failed", "stopped"):
         # 監控沒有任務可以貼留言。印出來，並記下來讓 plan 與控制台看得到。
-        print(f"       工人{'失敗了' if result == 'failed' else '沒有寫進帳本'}（結束碼 {code}）。最後的輸出：")
+        word = "失敗了" if result == "failed" else STOPPED_WORDS[why]
+        print(f"       工人{word}（結束碼 {code}）。最後的輸出：")
         for line in tail[-10:]:
             print(f"       │ {line}")
     if result != "limit":
@@ -4236,6 +4257,8 @@ def run_monitor(factory: Path, conf, outcomes, worker):
     at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     outcomes[MONITOR_KEY] = {"skill": "fac-monitor", "result": result, "exit": code,
                              "blocked": len(blocked), "started": started, "at": at, "day": day}
+    if why:
+        outcomes[MONITOR_KEY]["why"] = why
     save_json(factory, OUTCOME_FILE, outcomes)
 
 
