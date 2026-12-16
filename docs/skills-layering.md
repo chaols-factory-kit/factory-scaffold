@@ -195,6 +195,7 @@ flowchart LR
 | `.factory/ci.py`、`.github/workflows/factory-checks.yml` | 整個檔案 | CI 骨架。「要擋什麼」是共用的，「怎麼擋」在工廠自己的 `checks.json`。改了骨架就等於改了 CI 擋不擋 |
 | `.factory/trace.py` | 整個檔案 | 把動作紀錄轉成 span。skill 讀的格式定死，轉換每座各寫一份格式就分岔 |
 | `.factory/trace-stats.py` | 整個檔案 | 監控站唯一算得了數的工具。照 `monitor.outliers` 算中位數與離群，只印數字。改了就等於改了離群怎麼判 |
+| `.factory/app-token.py` | 整個檔案 | 派工與工人換 GitHub App 權杖的那一支。改了就等於改了工廠在 GitHub 上用誰的身分（腳手架 #261） |
 | `.factory/deploy-wait.py` | 整個檔案 | 上線站在拉式部署下唯一拿得到的部署工具。寫觸發檔、讀狀態檔。改了就等於改了「上去了」怎麼判 |
 | `.factory/spec-overlap.py` | 整個檔案 | `push-spec.sh` 推 design 與 tasks 之前叫它。比對別的規格改到哪些同樣的檔案，算誰先加。改了兩邊算出的順序就可能不一樣，互相等 |
 | `CLAUDE.md`、`CONTEXT.md` | **只算標記之間** | 混合檔案。標記外面本來就是那座工廠自己的 |
