@@ -5,8 +5,7 @@
   },
   "tier": "L3",
   "console": {
-    "version": "{{CONSOLE_VERSION}}",
-    "path": ".factory/console"
+    "version": null
   },
   "product_form": "{{PRODUCT_FORM}}",
   "created_at": "{{TIMESTAMP}}",

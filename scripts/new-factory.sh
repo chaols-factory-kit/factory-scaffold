@@ -85,9 +85,9 @@ printf '  [ ] factory.json trace           動作紀錄存哪\n'
 printf '  [ ] factory.json diff            語意 diff 的工具\n'
 printf '  [ ] factory.json improve         要不要開 skill 自動最佳化\n\n'
 
-printf '廠主的控制台還沒附加。它是一個 release，不是這個 repo 的原始碼。\n'
-printf '第一座工廠正在生產它，所以現在還沒有 release 可以附加。\n'
-printf '在它出現之前，關卡走 GitHub —— 標籤、PR review、合併。\n\n'
+printf '第 6 站 交付。可選：附加廠主的控制台，要先 gh repo create：\n'
+printf '        scripts/attach-console.sh %s <版本> <控制台的 repo>\n' "$target"
+printf '        不附加也行。關卡照樣走 GitHub —— 標籤、PR review、合併\n\n'
 
 printf '還沒填的佔位符：\n'
 grep -rho '{{[A-Z0-9_]*}}' "$target" | sort | uniq -c | sort -rn | sed 's/^/  /'
