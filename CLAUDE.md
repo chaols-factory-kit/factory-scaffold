@@ -134,6 +134,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | `scripts/upgrade-factory.py` | 把一座工廠的共用層升級到腳手架現在的 commit。在對話裡跑，不開任務 | `python3 scripts/upgrade-factory.py <工廠 worktree> --check` |
 | `scripts/new-factory.sh` | 從範本產生一座工廠。只做第 2 站的機械部分 | `bash -n scripts/new-factory.sh` |
 | `scripts/dispatch.py` | 派工。它是派工表唯一的機器可讀副本 | `python3 scripts/dispatch.py table` |
+| `scripts/import-profile.py` | 把廠主設定檔匯入一座工廠。在對話裡跑，不開任務 | `python3 scripts/import-profile.py <設定檔> <工廠 worktree> --check` |
 | `scripts/attach-console.sh` | 給一座工廠附加控制台。下載、核對、交給 release 裡的 `cli.mjs` | `bash -n scripts/attach-console.sh` |
 
 三支都刻意寫成**沒有相依套件**：bash、python3 標準庫、git、`gh`。
@@ -148,6 +149,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | `shared-hashes.py` 的共用判定 | `docs/skills-layering.md` 第 2 節與 6.1 |
 | `template/.factory/sandbox.py` 加一種執行層 | `docs/factory.md` 5.5.5.2，並對 `docs/security.md` 的架構規則逐條重驗。`scripts/dispatch.py` 也讀這一份，沒有第二份 |
 | `new-factory.sh` 填哪些佔位符 | `docs/factory-setup.md` 第 2 節。它只填腳手架自己知道的那三個 |
+| `import-profile.py` 印的關卡嚴重性 | `template/CLAUDE.md` 的「廠主要改停在哪幾關」。同一組話 |
 | `attach-console.sh` 怎麼叫 `cli.mjs` | `docs/factory.md` 2.1 的「控制台」。旗標是控制台 repo 定的，對它的 `deploy/README.md` |
 
 **不要讓腳本替廠主猜答案。** `new-factory.sh` 只填版本、commit 與時間戳，其餘佔位符留著給第 1 到第 4 站問。`attach-console.sh` 的版本由廠主給，不挑最新。
@@ -754,6 +756,14 @@ factory-console 回報的一筆。
 | `fac-evidence` **找不到 PR 或 PR 關了**，在任務上說一次。讀不到 GitHub 不算 | 以前只印。任務看起來有人在處理，其實沒有人會動它 |
 | 任務**離開 `fac-evidence` 就忘掉上一次停下來的理由** | 廠主手動退回、重跑後停在同一個理由，舊留言比最新的標籤早，看起來沒停 |
 
+factory-console 廠主提的：「腳手架還是要保持抽象 對吧」「把他們匯出成一個類似profile …… 我可以在新工廠匯入」。
+
+| 決定 | 理由 |
+|---|---|
+| **廠主設定檔是廠主自己的 repo**，腳手架只定格式與 `scripts/import-profile.py`，不放內容 | 習慣是一個人的。放進共用層會發給每一個用腳手架的人（#284） |
+| 匯入是**複製**進 `CLAUDE.md` 的 `fac:profile` 專區，不是連結。專區被直接改過就停 | 工人在 container 裡只看得到工廠目錄。兩邊都改會分不出哪一份是對的 |
+| `defaults.json` **只比不寫**，關卡放鬆的逐格印嚴重性 | 匯入不能變成繞過廠主確認的路。其他幾格要先有映像與 cron，寫了沒做只會停住 |
+
 factory-console 廠主問的：「如果不用docker 改用其他 甚至是k8s, aws ecs之類」。定的：「你先抽成未來可以換的形式就好 不用真的測試k8s ecs」。
 
 | 決定 | 理由 |
@@ -920,6 +930,7 @@ factory-scaffold/
     shared-hashes.py            ✓ 共用檔案的雜湊。建廠寫、升級比對
     new-factory.sh              ✓ 產生一座工廠
     dispatch.py                 ✓ 派工。複製進每座工廠的 .factory/
+    import-profile.py           ✓ 把廠主設定檔匯入一座工廠
     attach-console.sh           ✓ 建廠第 6 站附加控制台
 
 ../<工廠名>/                     產生出來的工廠，在隔壁
