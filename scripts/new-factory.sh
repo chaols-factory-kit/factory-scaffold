@@ -85,6 +85,9 @@ printf '  [ ] factory.json trace           動作紀錄存哪\n'
 printf '  [ ] factory.json diff            語意 diff 的工具\n'
 printf '  [ ] factory.json improve         要不要開 skill 自動最佳化\n\n'
 
+printf '有廠主設定檔就匯入。習慣、傾向寫進工廠，預設值印出來給廠主決定：\n'
+printf '        python3 scripts/import-profile.py <設定檔目錄> %s\n\n' "$target"
+
 printf '第 6 站 交付。可選：附加廠主的控制台，要先 gh repo create：\n'
 printf '        scripts/attach-console.sh %s <版本> <控制台的 repo>\n' "$target"
 printf '        不附加也行。關卡照樣走 GitHub —— 標籤、PR review、合併\n\n'
