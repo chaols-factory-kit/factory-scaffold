@@ -1254,7 +1254,7 @@ PR 找不到，或關了沒合併，照舊不派，並印出原因。
 
 | 欄位 | 內容 |
 |---|---|
-| `halt` | 跟 `dispatch-rounds.jsonl` 同一組。停派的那幾次沒有重排，`tasks` 是上一次看到的樣子，每一筆帶自己的 `at` |
+| `halt` | 跟 `dispatch-rounds.jsonl` 同一組。主 checkout 不在預設分支上是 `off-default-branch`：後面讀的每一份設定都來自那個分支，所以整輪不派（腳手架 #288）。停派的那幾次沒有重排，`tasks` 是上一次看到的樣子，每一筆帶自己的 `at` |
 | `tasks[].label` | 狀態標籤。沒有是 `null` |
 | `tasks[].code` | 代號。固定的一組，在 `dispatch.py` 的 `WAIT_CODES`。**控制台認它，不認 `reason`** —— 印的字之後會改 |
 | `tasks[].human` | 要不要人動手。是 `true` 的，不動它派工永遠不會再往下派 |
