@@ -146,6 +146,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 |---|---|
 | `dispatch.py` 的 `DISPATCH` 表 | `docs/factory.md` 5.5 的派工表。兩邊是同一張表 |
 | `shared-hashes.py` 的共用判定 | `docs/skills-layering.md` 第 2 節與 6.1 |
+| `template/.factory/sandbox.py` 加一種執行層 | `docs/factory.md` 5.5.5.2，並對 `docs/security.md` 的架構規則逐條重驗。`scripts/dispatch.py` 也讀這一份，沒有第二份 |
 | `new-factory.sh` 填哪些佔位符 | `docs/factory-setup.md` 第 2 節。它只填腳手架自己知道的那三個 |
 | `attach-console.sh` 怎麼叫 `cli.mjs` | `docs/factory.md` 2.1 的「控制台」。旗標是控制台 repo 定的，對它的 `deploy/README.md` |
 
@@ -753,6 +754,15 @@ factory-console 回報的一筆。
 | `fac-evidence` **找不到 PR 或 PR 關了**，在任務上說一次。讀不到 GitHub 不算 | 以前只印。任務看起來有人在處理，其實沒有人會動它 |
 | 任務**離開 `fac-evidence` 就忘掉上一次停下來的理由** | 廠主手動退回、重跑後停在同一個理由，舊留言比最新的標籤早，看起來沒停 |
 
+factory-console 廠主問的：「如果不用docker 改用其他 甚至是k8s, aws ecs之類」。定的：「你先抽成未來可以換的形式就好 不用真的測試k8s ecs」。
+
+| 決定 | 理由 |
+|---|---|
+| **執行層收進共用的 `.factory/sandbox.py`**，用哪一種讀 `worker.container.sandbox`，沒寫就是 Docker。其他檔案不直接叫 `docker` | 原本寫在三份裡，兩份是共用的，工廠想換也換不動（#281） |
+| **只有 Docker 一種**，只寫約定，不寫 k8s 與 ECS | 沒有東西可以驗，先寫多半會寫錯 |
+| 填了不認得的就**不派**，不退回 Docker | 退回去廠主會以為換了。跟 GitHub App 換不到權杖同一條 |
+| 停派代號**照舊叫 `docker-down`** | 控制台照它分顏色。改名要兩邊一起動，換來的只有名字好看 |
+
 控制台發了 release 機制（factory-console #1470），腳手架這一邊接上。
 
 | 決定 | 理由 |
@@ -887,6 +897,7 @@ factory-scaffold/
       spec-overlap.py           ✓ 規格推之前比對別的規格改到哪些同樣的檔案。整檔共用
       deploy-wait.py            ✓ 上線站在拉式部署下寫觸發檔、等狀態檔。整檔共用
       app-token.py              ✓ 派工與工人換 GitHub App 權杖。整檔共用
+      sandbox.py                ✓ 執行層用哪一種。派工、CI、起工人都經過它。整檔共用
       run-worker.sh             ✓ 起一個工人。**這座工廠自己的**，不是共用層
       worker/                   ✓ 工人的映像與動作紀錄。這座工廠自己的
     .github/workflows/
