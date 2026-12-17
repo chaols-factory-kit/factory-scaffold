@@ -399,6 +399,7 @@ HALT_REASONS = {
     # 代號與這句字控制台都照抄，測試比對一字不差。執行層換了別種再兩邊一起改。
     "docker-down": "Docker 連不到，工人起不來",
     "github-app": "設了 GitHub App 卻換不到權杖",
+    "off-default-branch": "主 checkout 不在預設分支上",
 }
 
 # 每一次排任務，每一筆為什麼往下走或沒往下走（腳手架 #273）。整份覆寫，不進版本控制。
@@ -1165,6 +1166,21 @@ def sync(factory: Path, pull: bool, busy: str = ""):
     else:
         print(f"同步   pull 了 {n} 個 commit")
     return True
+
+
+def off_default_branch(factory: Path) -> str:
+    """主 checkout 不在預設分支上，回一句為什麼。在就回空字串（腳手架 #288）。
+
+    在對話裡直接在主 checkout 開分支，cron 叫起來的派工就跑在那個分支的程式與設定上，
+    看起來正常，而 pull 不進新版。範本 CLAUDE.md 寫了「改東西開 worktree」，這裡往上推一層。
+    detached HEAD 也算不在。"""
+    cur = git(["rev-parse", "--abbrev-ref", "HEAD"], factory, check=False).stdout.strip()
+    base = default_branch(factory)
+    if cur == base:
+        return ""
+    where = "detached HEAD" if cur in ("", "HEAD") else f"`{cur}`"
+    return (f"主 checkout 在 {where}，不在 `{base}`。派工跑在別的分支的程式與設定上，也 pull 不進新版。"
+            f"要人處理：先存好那裡的改動，`git -C {factory} switch {base}`；改東西用 git worktree")
 
 
 def placeholders(factory: Path):
@@ -4310,6 +4326,13 @@ def main(argv):
         # 拿到鎖之後才讀：等鎖的那一刻，另一輪可能剛寫完。
         state = load_state(factory)
         outcomes = load_json(factory, OUTCOME_FILE)
+        off = off_default_branch(factory)
+        if off:
+            # 最先看：後面讀的每一份設定都來自這個分支（腳手架 #288）。
+            print(f"分支   {off}。這一輪不派")
+            if only is None:
+                log_round(factory, rate_limits(factory), 0, 0, "off-default-branch")
+            return 0
         down = sandbox_down(conf)
         if down:
             # 先看這個再復原：執行層沒起來就認不出 container 裡的工人還在不在。

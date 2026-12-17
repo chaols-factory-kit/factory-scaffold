@@ -89,6 +89,8 @@ python3 .factory/dispatch.py run --only <任務編號>
 
 **不要手動照抄派工的步驟**，也不要直接叫 `.factory/run-worker.sh`。worktree、裝依賴、搬證據都是派工做的，照抄會漏。派工判這一筆不該派，就照它印的理由回廠主。
 
+**在對話裡改東西一律開 `git worktree`，主 checkout 永遠停在預設分支。** cron 叫起來的派工、`approve-spec.sh` 都跑在主 checkout 上。在那裡開分支，派工就跑在那個分支的程式與設定上，也 pull 不進新版。派工看到主 checkout 不在預設分支就整輪不派（腳手架 #288）。
+
 ### 廠主在對話裡說核准
 
 廠主不在控制台前面，在對話裡說「這一道核准」時，**你替他跑**：
