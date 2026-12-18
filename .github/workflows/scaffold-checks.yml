@@ -1,0 +1,14 @@
+name: scaffold-checks
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  glossary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 共用名詞只留一份
+        run: python3 scripts/check-glossary.py
