@@ -6,9 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 先讀 CONTEXT.md
 
-`CONTEXT.md` 是這個專案的名詞表，而且是強制的。
+名詞表有兩份，而且是強制的。
 
-寫這個 repo 的任何文件、skill、程式碼註解、commit 訊息之前，先讀它。規則：
+| 檔案 | 放什麼 |
+|---|---|
+| `template/CONTEXT.md` 的 `fac:shared` 標記之間 | 共用名詞的**唯一正本**。發給每座工廠 |
+| `CONTEXT.md` | 只有腳手架專用的詞：層級、建廠產線、觀察者…… |
+
+寫這個 repo 的任何文件、skill、程式碼註解、commit 訊息之前，兩份都讀。規則：
 
 1. 只用表上的詞。
 2. 用表上定義的詞性與意思。
@@ -16,7 +21,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 4. 不要在行文中重新定義表上的詞。要改定義就改那份表。
 5. `_避免_` 列出的詞不要用。
 
-加新詞時連同 `_避免_` 一起寫。
+加新詞時連同 `_避免_` 一起寫。工廠裡會用到的詞加進範本，不加根目錄。同一個 `###` 名詞不准同時出現在兩份，`scripts/check-glossary.py` 在 CI 擋。
+
+**不要改名或刪掉共用名詞的 `###` 標題。** factory-console 的前情知識頁照名字抓它們。真的要改，PR 內文寫清楚，升級 factory-console 時一起改它的學習順序。
 
 文件用繁體中文，句子短。中文字後面用全形逗號。
 
@@ -136,6 +143,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | `scripts/dispatch.py` | 派工。它是派工表唯一的機器可讀副本 | `python3 scripts/dispatch.py table` |
 | `scripts/import-profile.py` | 把廠主設定檔匯入一座工廠。在對話裡跑，不開任務 | `python3 scripts/import-profile.py <設定檔> <工廠 worktree> --check` |
 | `scripts/attach-console.sh` | 給一座工廠附加控制台。下載、核對、交給 release 裡的 `cli.mjs` | `bash -n scripts/attach-console.sh` |
+| `scripts/check-glossary.py` | 同一個名詞不准同時在兩份名詞表。CI 跑它 | `python3 scripts/check-glossary.py` |
 
 三支都刻意寫成**沒有相依套件**：bash、python3 標準庫、git、`gh`。
 
@@ -161,7 +169,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | 檔案 | 內容 |
 |---|---|
 | `README.md` | 從淺入深說明這個專案。給第一次看的人 |
-| `CONTEXT.md` | 名詞表。強制。先讀 |
+| `CONTEXT.md` | 腳手架專用的名詞。共用名詞在 `template/CONTEXT.md`。兩份都強制，先讀 |
 | `docs/factory.md` | **產品產線**：四個元件、技術的分界線、四層架構、保留清單、動作紀錄、七站、標籤狀態機、派工表、四格表、爆炸半徑、層級、自我改善、重播集、量測、指標怎麼被鑽 |
 | `docs/factory-setup.md` | **建廠產線**：六站、為什麼不問產品規格、第一站問哪四題、驗收標準 |
 | `docs/product-contract.md` | 產品合約的三項要求，以及合約不管什麼 |
@@ -814,6 +822,16 @@ factory-console 的廠主在對話裡問出來的一條。
 |---|---|
 | **一次說了好幾件事，開任務之前先拆**，列給廠主看過才開。正本在 `fac-intake` 2.4，範本 `CLAUDE.md` 放一句指過去。分辨站只接漏掉的：拆開之後格會變輕才停下來問，廠主選了拆由它開另外幾筆 | 格是整筆判一個，一件難撤銷的會把其他的一起拉高。規格站拆子任務救不了主任務自己的格。範本 `CLAUDE.md` 那一句不能省：skill 要用到才載入，對話裡可能沒讀就開了。格都一樣就不問，問了只是多停一次（#291） |
 
+腳手架回報的一筆。factory-console 的廠主在對話裡發現兩份名詞表對不起來，同意方向。
+
+| 決定 | 理由 |
+|---|---|
+| **`template/CONTEXT.md` 標記之間是共用名詞唯一的正本。** 根目錄 `CONTEXT.md` 只留腳手架專用的詞，`scripts/check-glossary.py` 在 CI 擋同一個 `###` 名詞出現在兩份 | 兩份 35 個重複、23 個寫法不同，三個意思真的不同。只留一份是架構層；兩份加雜湊比對是維護重複，每改一字改兩次（#297） |
+| 修正訊號是**外迴圈**的輸入。觀察者留在根目錄，是外迴圈裡的那個工人 | 範本沒有觀察者，工廠也不用這個詞。兩邊都寫外迴圈就對齊了 |
+| 關卡的定義寫成**三站上有關卡、人要介入的一共五處** | 原本範本寫「三個」，跟模式能設的五處讀起來衝突 |
+| 預覽寫明**CI 的驗證 job 蓋好之前是工人的 container** | 兩份都還寫 CI，跟 `CLAUDE.md` 的現況不一致 |
+| 工廠裡也用得到的詞一起搬進範本：腳手架、隊列、證據產生器、判定者、合約與三份宣告、產品型態、技術三詞、執行層、記憶層、控制台、脈絡、動作紀錄 | 範本的 skill 與 `CLAUDE.md` 本來就在用，名詞表卻只有根目錄有。**沒有改名或刪掉任何既有的共用標題**，factory-console 的前情知識頁照名字抓它們 |
+
 ---
 
 ## 第一座工廠：第 1 站的答案
@@ -890,8 +908,10 @@ factory-console 的廠主在對話裡問出來的一條。
 ```
 factory-scaffold/
   README.md                     ✓ 專案說明
-  CONTEXT.md
+  CONTEXT.md                    ✓ 腳手架專用的名詞。共用的在範本
   CLAUDE.md                     本檔
+  .github/workflows/
+    scaffold-checks.yml         ✓ 腳手架自己的 CI。只跑 check-glossary.py
   docs/                         六份設計
   template/                     工廠範本。腳手架的產出就是它的複製品
     .gitignore                  ✓ 這台機器上的事不進版本控制
@@ -946,6 +966,7 @@ factory-scaffold/
     dispatch.py                 ✓ 派工。複製進每座工廠的 .factory/
     import-profile.py           ✓ 把廠主設定檔匯入一座工廠
     attach-console.sh           ✓ 建廠第 6 站附加控制台
+    check-glossary.py           ✓ 兩份名詞表不准有同一個名詞
 
 ../<工廠名>/                     產生出來的工廠，在隔壁
 ```
