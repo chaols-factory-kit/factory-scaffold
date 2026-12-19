@@ -1943,6 +1943,8 @@ Zach Lloyd (Warp)，*Software Engineering Is Becoming Factory Engineering*，AI 
 6. 建廠產線。演講只講工廠怎麼運作，沒講工廠怎麼被建出來。見 `factory-setup.md`。
 7. 產品合約。見 `product-contract.md`。
 
+這一節只記拿了什麼。同一時期別人做了什麼相似的東西、跟這裡差在哪，記在 `comparison.md`。
+
 ### 10.1 另外兩個來源
 
 這三項出自另一場演講，不是上面那一場：
@@ -1982,3 +1984,12 @@ Aparna Dhinakaran (Arize AI)，*What Does an AI Engineer Do Now*，AI Engineer�
 那場討論的主張是：**編排會被下一代模型吸收，判準與錯誤紀錄不會。** 這一條寫進 `../CLAUDE.md` 的「哪一半會被下一代模型吸收」，而它決定接下來的力氣花在哪裡。
 
 那場的四格表只設計給工程師。右下那一格要求人逐行讀 diff，而 L1 的廠主做不到 —— 所以這個 repo 多推了一步：**那一格對 L1 要用架構消掉，不是用關卡守。**
+
+### 10.3 經過 CodeShore 進來的兩個源頭
+
+CodeShore 是廠主自己的產品。這個 repo 是從它那座專屬的工廠抽出來的，經過見 `comparison.md` 1.0。這兩項是 CodeShore 從外部拿的，跟著進到這裡：
+
+| 項目 | 哪一節 | 出處 |
+|---|---|---|
+| 拿鉛筆是訊號：人不得不出手，要修的是工廠。改工廠要留帳 | 第 7 節、`template/docs/factory-log.md` | DHH，Rails World 2026 Opening Keynote |
+| 功能規格分 requirements、design、tasks 三份，加 `spec.json` | `spec-format.md` | cc-sdd，Kiro 風格的 spec-driven 開發 |
