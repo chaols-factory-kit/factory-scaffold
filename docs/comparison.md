@@ -29,7 +29,7 @@ CodeShore 那幾列的日期查自 <https://github.com/CodeShore-dev/CodeShore> 
 | 2026-05-22 | CodeShore 開始用 `.kiro/`：Kiro 風格的 spec-driven 開發，工具是 cc-sdd |
 | 2026-09-27 | Zach Lloyd 的演講 *Software Engineering Is Becoming Factory Engineering* |
 | 2026-09-29 | CodeShore 長出 orca：圈選轉任務、自動派工，同一天從 cron 改成 webhook 觸發 |
-| 2026-09-30 | CodeShore 加每週回顧 `orca-retro` 與帳本 `pacer-log.md`。commit 寫明依 DHH 在 Rails World 2026 keynote 講的 PACER |
+| 2026-09-30 | CodeShore 加每週回顧 `orca-retro` 與帳本 `pacer-log.md`。commit 寫明出自 DHH 在 Rails World 2026 的 keynote。廠主用 PACER 這個學習方式消化那場 keynote，帳本因此叫 `pacer-log.md` |
 | 2026-10-02 | CodeShore 加乾淨 session 的預審、成本訊號，並畫流程圖。流程圖寫明出處是 Zach 的演講 |
 | 2026-10-05 | 這個 repo 第一個 commit「定下名詞表與工廠設計」 |
 | 2026-11 | 3.2 那篇論文送上 arXiv（編號 2611 表示 11 月） |
@@ -57,7 +57,7 @@ CodeShore 那幾列的日期查自 <https://github.com/CodeShore-dev/CodeShore> 
 | 段 | 是誰的 | 根據 |
 |---|---|---|
 | Zach 的演講 | 別人的 | 這個 repo 第一個 commit `590bf91` 記下的版本。**不是演講本身**：演講可能講得更多，當時沒記下來 |
-| DHH 的 keynote | 別人的 | CodeShore `81e995c` 的 commit 訊息，與 `pacer-log.md` 的開頭。**keynote 本身沒看過**，PACER 指什麼也還沒查 |
+| DHH 的 keynote | 別人的 | CodeShore `81e995c` 的 commit 訊息，與 `pacer-log.md` 的開頭。**keynote 本身沒看過** |
 | CodeShore | 廠主的 | CodeShore 的 commit，以及這個 repo 2026-10-05 的調查紀錄 `3a641d6`。那份紀錄在 `e51a82b` 刪掉，要看就從 git 歷史拿 |
 | 這個 repo | 廠主的 | 各項第一次出現的 commit，見下表 |
 
@@ -74,6 +74,8 @@ CodeShore 那幾列的日期查自 <https://github.com/CodeShore-dev/CodeShore> 
 
 **DHH 的 keynote 給的：**
 
+PACER 不是 keynote 的內容。它是廠主的學習方式：把要學的東西分類，再照分類決定用什麼方式消化。
+
 | 項目 |
 |---|
 | 拿鉛筆是訊號。人不得不出手，意思是有東西壞了，要修的是工廠，不只是補那一次 |
@@ -84,7 +86,7 @@ CodeShore 那幾列的日期查自 <https://github.com/CodeShore-dev/CodeShore> 
 | 項目 | 第一次出現 |
 |---|---|
 | 每週一次的 `orca-retro`：撈訊號、過濾、分類、提案等點頭、改零件並記帳 | 2026-09-30 |
-| 四條硬規則：一次最多提兩條、點頭才改、一次性的事丟掉、零件改動與帳本那一列同一個 commit。commit 說是「消化 PACER」的結果，哪幾條是 keynote 原有的分不出來 | 2026-09-30 |
+| 四條硬規則：一次最多提兩條、點頭才改、一次性的事丟掉、零件改動與帳本那一列同一個 commit。它們是廠主用 PACER 消化 keynote 之後寫的，哪幾條是 keynote 原有的、哪幾條是廠主自己的，紀錄上分不出來 | 2026-09-30 |
 | 工人的 commit 帶 `Orca-Worker` trailer，人自己出手的 commit 才分得出來 | 2026-09-30 |
 | 漏記查核：修工廠的 commit 數對帳本列數。以及鉛筆率 | 2026-09-30 |
 | 修正訊號 A 到 C：人自己出手的 commit、工人寫的「工廠回饋」、工人卡住問過什麼 | 2026-09-30 |

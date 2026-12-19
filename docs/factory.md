@@ -1991,5 +1991,5 @@ CodeShore 是廠主自己的產品。這個 repo 是從它那座專屬的工廠�
 
 | 項目 | 哪一節 | 出處 |
 |---|---|---|
-| 拿鉛筆是訊號：人不得不出手，要修的是工廠。改工廠要留帳 | 第 7 節、`template/docs/factory-log.md` | DHH，Rails World 2026 Opening Keynote（PACER） |
+| 拿鉛筆是訊號：人不得不出手，要修的是工廠。改工廠要留帳 | 第 7 節、`template/docs/factory-log.md` | DHH，Rails World 2026 Opening Keynote |
 | 功能規格分 requirements、design、tasks 三份，加 `spec.json` | `spec-format.md` | cc-sdd，Kiro 風格的 spec-driven 開發 |
