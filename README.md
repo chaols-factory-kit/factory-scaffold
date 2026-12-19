@@ -491,7 +491,9 @@ L1 與 L2 保留成設計，因為它們決定現在要留哪些接縫。例如�
 |---|---|
 | *What Does an AI Engineer Do Now*（Arize AI） | 判準落差、一輪結束的保留清單、冪等 |
 | *I Stopped Writing Code. Now I'm Stopping Code Review Too* | 四格表、空關卡、爆炸半徑與回滾、測試要先紅過 |
+| DHH，Rails World 2026 Opening Keynote（經過 CodeShore） | 拿鉛筆是訊號、改工廠要留帳 |
+| cc-sdd，Kiro 風格的 spec-driven 開發（經過 CodeShore） | 功能規格的三份加 `spec.json` |
 
-同一時期別人怎麼做、跟這裡差在哪，記在 `docs/comparison.md`。
+這個 repo 是從廠主自己的產品 CodeShore 那座專屬的工廠抽出來的。來歷，以及同一時期別人怎麼做、跟這裡差在哪，記在 `docs/comparison.md`。
 
 產線的判準來自一座已經跑過真實任務的工廠，而且已經全部寫進這個 repo。讀這個 repo 不需要去讀別的 repo。
