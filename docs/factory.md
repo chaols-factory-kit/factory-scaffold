@@ -1943,6 +1943,8 @@ Zach Lloyd (Warp)，*Software Engineering Is Becoming Factory Engineering*，AI 
 6. 建廠產線。演講只講工廠怎麼運作，沒講工廠怎麼被建出來。見 `factory-setup.md`。
 7. 產品合約。見 `product-contract.md`。
 
+這一節只記拿了什麼。同一時期別人做了什麼相似的東西、跟這裡差在哪，記在 `comparison.md`。
+
 ### 10.1 另外兩個來源
 
 這三項出自另一場演講，不是上面那一場：

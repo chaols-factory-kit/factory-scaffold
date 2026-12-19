@@ -1,0 +1,185 @@
+# 各家比較
+
+這份記的是**同一時期別人怎麼做，跟這個腳手架差在哪**。
+
+它跟 `factory.md` 第 10 節不一樣：
+
+| | 第 10 節「來源」 | 這份 |
+|---|---|---|
+| 記什麼 | 這個腳手架從哪裡拿了什麼 | 別人做了什麼相似的東西 |
+| 有沒有拿 | 有 | 不一定。多半是查到時已經做完了 |
+| 會不會變 | 拿了就固定 | 每次查都可能加一筆 |
+
+寫這份的規則：
+
+1. 每一筆寫**查的日期**與**讀到哪**：全文、部分全文、只看摘要、只看搜尋結果的摘要。讀得淺的不下重的結論。
+2. 只寫事實。**不寫「第一個」「唯一」。**查得到的範圍永遠有限，這種話一定站不住。
+3. 別人後來改了，不回頭改舊的那一筆。加一筆新的，寫新的查詢日期。
+4. 對方的名詞照原樣寫，後面標它對到這裡的哪一個詞。兩邊同名不同義的要特別寫出來。
+
+---
+
+## 1. 時間線
+
+| 日期 | 事件 |
+|---|---|
+| 2026-09-27 | Zach Lloyd 的演講 *Software Engineering Is Becoming Factory Engineering*。工廠模型、技能迴圈都出自這一場，見 `factory.md` 第 10 節 |
+| 2026-10-05 | 這個 repo 第一個 commit「定下名詞表與工廠設計」。外迴圈已經在裡面 |
+| 2026-11 | 3.2 那篇論文送上 arXiv（編號 2611 表示 11 月） |
+| 2026-11-16 | 範本的十一份 skill 寫完，`fac-improve-*` 在裡面。第一座工廠從腳手架建廠 |
+| 2026-12-19 | 第一次寫這份比較 |
+
+**外迴圈不是這個 repo 原創的。**它出自那場演講的技能迴圈。3.2 那篇論文也講類似的迴圈，兩邊可能有共同的源頭，也可能各自想到。這份不判斷是哪一種。
+
+---
+
+## 2. 一覽
+
+| 節 | 對象 | 類型 | 查的日期 | 讀到哪 | 有沒有外迴圈 |
+|---|---|---|---|---|---|
+| 3.1 | Cursor Cloud Agents、Projects 與 Grok Bot | 演講 | 2026-12-19 | 廠主貼的中文整理。沒看原影片 | 沒有。只有持續記憶與人審新增的 skill |
+| 3.2 | *From Software Factory to Solution Factory* | 論文 | 2026-12-19 | 摘要到第五節是全文，之後只看摘要 | 有 |
+| 3.3 | *Admitted Is Not Effective* | 論文 | 2026-12-19 | 只看 3.2 對它的引述 | 有，而且量了效果 |
+| 3.4 | *How Do Coding-Agent Harnesses Self-Evolve?* | 論文 | 2026-12-19 | 只看搜尋結果的摘要 | 有 |
+| 3.5 | agent-retro | 開源 skill | 2026-12-19 | 只看搜尋結果的摘要 | 有，一個 session 一次 |
+| 3.6 | 幾個開源的 software factory | 開源 repo | 2026-12-19 | 只看搜尋結果的摘要 | 摘要裡沒看到 |
+
+---
+
+## 3. 各筆
+
+### 3.1 Cursor Cloud Agents、Projects 與 Grok Bot
+
+講者 Jack Clary、Rachel Sato。來源是廠主貼進對話的中文整理，不是原影片。日期不明。
+
+**它的架構：**Grok Bot 接需求、派給 Cloud Agent 或 Cursor Project、追進度、驗結果，失敗就重派或轉給人。Cloud Agent 在雲端的 VM 裡寫 code、開 PR。Automation 用排程或事件觸發。
+
+**名詞對照：**
+
+| 它 | 這裡 |
+|---|---|
+| Outer Loop（接需求、派、追、驗） | 分派層加上產品產線。**跟這裡的外迴圈同名不同義** |
+| Inner Loop（寫 code、跑測試、開 PR） | 一站裡工人自己的工具迴圈。比這裡的內迴圈還小一層 |
+| Grok Bot／Sandy | 派工，加上在對話裡替廠主開任務的 Claude |
+| Cloud Agent | 工人 |
+| Task／Job | 子任務／主任務 |
+| Automation 的排程觸發 | cron 叫派工 |
+| Automation 的事件觸發 | 沒有。派工每一輪讀標籤 |
+| Shared Context | 脈絡 |
+| 工作紀錄（Request ID、Tool Calls、Retry Count 等） | 動作紀錄 |
+
+它的 Outer 加 Inner 等於這裡的產品產線。它沒有一個明確的迴圈去改產品產線本身。最接近的兩件：
+
+| 它 | 跟外迴圈差在哪 |
+|---|---|
+| Bot 的持續記憶，用久了更懂團隊 | 隱性。沒有人審記了什麼，也分不出哪一條讓它變好或變壞 |
+| Bot Owner 審查別人新增的 skill，再部署給團隊 | 整理裡只有這一句。skill 從哪來、審什麼、有沒有週期，都沒寫 |
+
+**它有、這裡沒有：**聊天入口與事件觸發、多人共用一個 Bot、一個 Project 管多個 repo。前兩項在 `../CLAUDE.md` 的「不要做的事」裡，是 L3 刻意不做的。
+
+**這裡有、它沒提：**
+
+- 判定與執行分開。它的 Bot 自己驗、自己標 Pass。這裡驗證站只做證據產生器，審查站只寫風險說明
+- 空關卡比沒有關卡更糟
+- 憑證放在架構層。它寫「視需要給 Dev／Staging 憑證」
+- 進來的東西是資料。它讓 Slack 訊息、X 上的貼文直接觸發 Bot，沒提指令注入
+- 同一站的重試上限
+
+### 3.2 *From Software Factory to Solution Factory*
+
+Qiyu Zhang。arXiv 2611.38501，預印本。<https://arxiv.org/html/2611.38501v1>
+
+副標是 *Bounded, Human-Gated Recursive Self-Improvement of an LLM Agent Pipeline Across Projects*。
+
+**跟這裡一樣的：**
+
+| 它 | 這裡 |
+|---|---|
+| 人寫 spec 與測試，拆成任務圖 | 規格站寫 tasks，拆成子任務 |
+| 一個任務一個 git worktree，一個模型實作、另一個審查 | 同樣 |
+| 單元、端到端、CI 全部 exit 0 才合併 | CI 擋合併 |
+| 失敗寫成陷阱規則 | 已知的錯誤 |
+| 工人可以提議改工廠，不能改協調器與專案規則 | 外迴圈：沒有廠主點頭不准改 |
+| 通用的規則搬進共用範本，新專案從範本長出來 | 共用層與腳手架 |
+
+**它的數字（6 個 repo、20 天）：**
+
+- 搬到共用範本的 123 條規則，之後沒有一條再犯。原生的 104 條有 5 條再犯。
+- 工廠自己的檢查抓到關卡缺陷 0／10。換一個獨立的工人來看，抓到 8／10。這跟審查站不看動作紀錄是同一個理由。
+
+**它說自己的來源：**引言說這個做法來自「每天在用 coding agent 的團隊」，沒有引用。相關研究那一節說，記憶由人整理，比較接近軟體組織的 lessons-learned 做法。「software factory」這個詞它說是別人最近在用的。
+
+**它自己寫的限制：**只有一個操作者、再犯是自己回報的、作者揭露了利益衝突。
+
+**跟這裡不一樣的：**它沒有四格、沒有模式、沒有空關卡的時間比對。它有「每個任務幾條提案」這個量，這裡沒有。
+
+### 3.3 *Admitted Is Not Effective*
+
+副標 *Lessons from a Notary-Gated Retrospective Loop in an Agentic Pipeline*。arXiv 2611.29727。<https://arxiv.org/pdf/2611.29727>
+
+PDF 沒讀到全文。下面是 3.2 對它的引述。
+
+工人提議改規則，另一個「公證」工人決定收不收。89 條提案收了 55 條，但之後的審查意見與隱藏測試的通過率**都沒有變好**。
+
+**這一筆對這裡最重要。**外迴圈現在是「廠主點頭才改」，那只證明有人收了，證明不了有效。這正是 `factory.md` 7.2 重播集要解的事。重播集已經設計好，還沒有蓋，見 `../CLAUDE.md`「還沒決定」第 9 項。
+
+### 3.4 *How Do Coding-Agent Harnesses Self-Evolve?*
+
+副標 *An Empirical Study of Retrospective Adaptation*。arXiv 2610.34938。<https://arxiv.org/html/2610.34938>
+
+只看搜尋結果的摘要。
+
+研究對象是一個 retro skill：Claude Code 回頭看一個做完的 session，列出編號的提案，由人挑。作者自己說這是人挑的，不是自動的。結論跟 3.3 同一個方向：要有辦法確認改動在之後的任務真的有用，沒用的要能改掉或撤掉。
+
+### 3.5 agent-retro
+
+<https://github.com/giannimassi/agent-retro>。只看搜尋結果的摘要。
+
+Claude Code 的 skill。session 結束時跑，提出對 skill、規則、設定的具體修改，再逐條問人要不要。
+
+跟外迴圈的差別：它一個 session 跑一次，看的是那一次的摩擦。外迴圈每週一次，看累積的修正訊號，兩次以上才算。
+
+### 3.6 幾個開源的 software factory
+
+全部只看搜尋結果的摘要。
+
+| repo | 摘要裡看到的 |
+|---|---|
+| [siddharthprakash1/software-factory](https://github.com/siddharthprakash1/software-factory) | 貼標籤就開始。分辨、可選的 spec、實作、驗證、可選的瀏覽器檢查、審查、PR，有一條回實作的箭頭。驗證跑 repo 自己的測試指令，不用工人。審查只讀，而且不是寫 code 的那一個 |
+| [render-examples/software-factory](https://github.com/render-examples/software-factory) | 標籤當指令。分辨可以問問題、寫 spec 或拒絕。審查只留一則 COMMENT，不 approve |
+| [addyosmani/factory](https://github.com/addyosmani/factory) | spec 有四道人核准的關卡才開始寫 code。實作的關卡是型別、lint、測試、build、audit、mutation、架構 |
+| [tomek-i/software-factory](https://github.com/tomek-i/software-factory) | 每一站有明確的關卡。預設合併要人 |
+| [KaaS-team/software-factory](https://github.com/KaaS-team/software-factory) | 讀 repo 自己的 `.factory` 資料夾。驗證時把修改撤掉，證明新測試會紅 |
+
+共通的：工人不自己合併、驗證跑確定性的測試、審查與實作分開。
+
+`.factory` 資料夾與「測試要先紅過」這兩件跟這裡一樣。後者這裡出自第三場演講，見 `factory.md` 10.1。
+
+---
+
+## 4. 看出來的事
+
+這一節只根據第 3 節查到的範圍。
+
+**大家都一樣的：**工人不自己合併、驗證用確定性的測試、審查與實作分開、用 worktree 隔開任務。這些不是差異。
+
+**在查到的範圍裡沒看到別人做的：**
+
+| 這裡 | 在哪 |
+|---|---|
+| 可逆性乘影響範圍四格，每一格停法不同 | `factory.md` 5.2.1 |
+| 合併要晚於證據貼上，否則上線站停下來 | `factory.md` 5.1.1 |
+| 進來的東西是資料，放在架構層。監控站讀不到標題、內文、留言 | `security.md` 5.1 |
+| 修正訊號兩次以上才算，一次最多改兩條 | `factory.md` 7.5 |
+| 廠主傾向只收廠主說過的話，審查站不讀 | `factory.md` 7.6 |
+
+**共同的缺口：**3.2、3.3、3.4 都指向同一件事，**收了一條改動，不代表它有效。**這裡的答案是重播集，還沒蓋。
+
+---
+
+## 5. 加一筆
+
+1. 加在第 3 節最後，編號往下排。
+2. 一覽那張表加一列。
+3. 時間線有關係才加。
+4. 改了第 4 節的結論，commit 訊息寫是哪一筆讓它改的。
