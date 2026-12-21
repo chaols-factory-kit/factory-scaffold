@@ -415,6 +415,7 @@ WAIT_CODES = {
     "dispatched": (False, "這一次派了工人"),
     "running": (False, "工人在跑"),
     "dispatched-before": (False, "派過了，在等工人的結果或下一個標籤"),
+    "advanced-stuck": (True, "工人記成往前了，標籤卻還是派它時那一個"),
     "slots-full": (False, "並行的位子滿了"),
     "main-checkout-busy": (False, "上一個跑在主 checkout 的工人還沒結束"),
     "limit-cooldown": (False, "撞到用量上限，冷卻中"),
@@ -1081,7 +1082,7 @@ def uncount_start(outcomes, key: str):
 
 
 RESULT_WORDS = {"advanced": "往前了", "stopped": "停下來", "failed": "失敗", "reworked": "退回實作站",
-                "redo": "要重跑", "no-commit": "沒有新 commit"}
+                "redo": "要重跑", "no-commit": "沒有新 commit", "unread": "讀不到任務"}
 
 
 def station_full(factory: Path, state, outcomes, number: int, label: str, station: str, most: int):
@@ -1337,15 +1338,35 @@ def pr_state(factory: Path, number: int):
     return done.stdout.strip() or None
 
 
+# 工人結束時讀不到任務。它不是任何一個簽名，finish 看到它不判往前了（腳手架 #302）。
+UNREAD = "讀不到"
+# 讀不到時隔幾秒再讀一次。GitHub 暫時出錯多半幾十秒內就好。
+UNREAD_RETRY = (5, 15, 40)
+
+
 def current_signature(factory: Path, number: int):
-    """工人結束之後，這筆任務現在的簽名。任務關了回 None。"""
-    done = subprocess.run(
-        ["gh", "issue", "view", str(number), "--json", "state,labels"],
-        cwd=factory, capture_output=True, text=True,
-    )
-    if done.returncode != 0:
-        return "讀不到"
-    d = json.loads(done.stdout)
+    """工人結束之後，這筆任務現在的簽名。任務關了回 None。
+
+    讀不到就隔幾秒重試，還是讀不到回 UNREAD，並把 gh 的錯誤印進 log。
+    finish 原本只比跟派它時一不一樣，讀不到也算不一樣，判成往前了，任務從此每一輪都「已經派過了」（腳手架 #302）。"""
+    for wait in (0, *UNREAD_RETRY):
+        if wait:
+            time.sleep(wait)
+        done = subprocess.run(
+            ["gh", "issue", "view", str(number), "--json", "state,labels"],
+            cwd=factory, capture_output=True, text=True,
+        )
+        if done.returncode == 0:
+            try:
+                d = json.loads(done.stdout)
+                break
+            except ValueError:
+                err = "回來的不是 JSON"
+        else:
+            err = (done.stderr or "").strip()[-300:] or f"結束碼 {done.returncode}"
+        print(f"       工人結束後讀不到 #{number}：{err}")
+    else:
+        return UNREAD
     if d.get("state") != "OPEN":
         return None
     label = status_label([l["name"] for l in d.get("labels", [])])
@@ -4193,107 +4214,117 @@ def finish(factory: Path, conf, state, outcomes, job, prefix):
             # 規格站推到 spec/<n>。先跟上，簽名才讀得到它剛推的那一版（腳手架 #172）。
             fetch(factory)
         now = current_signature(factory, number)
-        extra = ""
-        if skill == "fac-implement" and code == 0 and now in (sig, "fac-in-pr"):
-            stuck = now == sig or (rework and remote_head(factory, number) == rework[1])
-            done, extra = finish_for_worker(factory, number, work, rework, now, tail) if stuck else (False, "")
-            if done:
-                print(f"{prefix}       實作站的 commit 做完了，卡在最後幾步。派工替它{extra}")
-                now, extra = "fac-in-pr", ""
-        if rework and code == 0 and now == "fac-in-pr" and remote_head(factory, number) == rework[1]:
-            print(f"{prefix}       退回的一輪沒有新 commit 就換回 fac-in-pr。送到待決定")
-            send_back(factory, number, rework[0], rework[1])
-            now = current_signature(factory, number)
-            sent_back = True
-        redo, why = None, ""
-        if code != 0:
-            result = "failed"
-        elif now == sig:
-            result = "stopped"
-            if skill == "fac-verify":
-                back, said = verify_broken(factory, outcomes, number, sig.split("|")[0], checked, tail)
-                if back is None:
-                    # 不是產品走不到，多半是預覽起不來。先看這個 head 的 CI（腳手架 #287）。
-                    back, said = verify_ci_red(factory, outcomes, number, sig.split("|")[0], checked)
-                if back == "reworked":
-                    result = "reworked"
-                    print(f"{prefix}       {said}。退回實作站，換成 fac-ready")
-                elif back:
-                    extra = f"{said}。派工沒有退回，等你看。"
-                elif said:
-                    extra = said
+        if now == UNREAD:
+            # 不知道工人有沒有把任務往前送。撤掉簽名，下一輪照那時的標籤再判：
+            # 往前了就派下一站；沒動就重派這一站，它會先查上一輪做到哪（腳手架 #302）。
+            # 不留著這一輪的輸出等下一輪判：判法要用到這一輪的 worktree，跑完已經丟了。
+            result, now = "unread", ""
+            with WRITE_LOCK:
+                state.pop(key, None)
+                save_state(factory, state)
+            print(f"{prefix}       工人結束了，讀不到 #{number} 現在的標籤。撤掉簽名，下一輪再判")
         else:
-            result = "advanced"
-            if skill == "fac-implement" and now == "fac-in-pr" and not sent_back:
-                back, said = conflict_markers(factory, outcomes, number)
-                if back == "reworked":
-                    result = "reworked"
+            extra = ""
+            if skill == "fac-implement" and code == 0 and now in (sig, "fac-in-pr"):
+                stuck = now == sig or (rework and remote_head(factory, number) == rework[1])
+                done, extra = finish_for_worker(factory, number, work, rework, now, tail) if stuck else (False, "")
+                if done:
+                    print(f"{prefix}       實作站的 commit 做完了，卡在最後幾步。派工替它{extra}")
+                    now, extra = "fac-in-pr", ""
+            if rework and code == 0 and now == "fac-in-pr" and remote_head(factory, number) == rework[1]:
+                print(f"{prefix}       退回的一輪沒有新 commit 就換回 fac-in-pr。送到待決定")
+                send_back(factory, number, rework[0], rework[1])
+                now = current_signature(factory, number)
+                sent_back = True
+            redo, why = None, ""
+            if code != 0:
+                result = "failed"
+            elif now == sig:
+                result = "stopped"
+                if skill == "fac-verify":
+                    back, said = verify_broken(factory, outcomes, number, sig.split("|")[0], checked, tail)
+                    if back is None:
+                        # 不是產品走不到，多半是預覽起不來。先看這個 head 的 CI（腳手架 #287）。
+                        back, said = verify_ci_red(factory, outcomes, number, sig.split("|")[0], checked)
+                    if back == "reworked":
+                        result = "reworked"
+                        print(f"{prefix}       {said}。退回實作站，換成 fac-ready")
+                    elif back:
+                        extra = f"{said}。派工沒有退回，等你看。"
+                    elif said:
+                        extra = said
+            else:
+                result = "advanced"
+                if skill == "fac-implement" and now == "fac-in-pr" and not sent_back:
+                    back, said = conflict_markers(factory, outcomes, number)
+                    if back == "reworked":
+                        result = "reworked"
+                        with WRITE_LOCK:
+                            # 簽名還是這一次派實作站的 fac-ready，不撤掉就判成派過了。
+                            state.pop(key, None)
+                            save_state(factory, state)
+                        print(f"{prefix}       {said}。退回實作站，換成 fac-ready")
+                    elif back:
+                        print(f"{prefix}       {said}")
+                if skill == "fac-review" and now in REVIEW_LABELS:
+                    redo = risk_mismatch(factory, number)
+                    if not redo:
+                        (outcomes.get(REVIEW_REDO_KEY) or {}).pop(key, None)
+            if redo:
+                # 在這裡擋，不等證據貼完才由 autopilot 停下來（腳手架 #205）。
+                head, line = redo
+                wrote = f"第一行是「{line}」" if line else "PR 上沒有風險說明"
+                with WRITE_LOCK:
+                    redone = outcomes.setdefault(REVIEW_REDO_KEY, {})
+                    again = redone.get(key) == head
+                    if again:
+                        redone.pop(key)
+                    else:
+                        redone[key] = head
+                if again:
+                    # 重跑過還是對不上。再派只是繞圈，等人看。照停下來的那條路走。
+                    result, why = "stopped", "mismatch"
+                    extra = (f"風險說明對不上 PR 的 head `{head[:7]}`：{wrote}。審查站重跑過一次還是這樣。")
+                elif edit_labels(factory, number, add=["fac-in-pr"], remove=[now]):
+                    result = "redo"
                     with WRITE_LOCK:
-                        # 簽名還是這一次派實作站的 fac-ready，不撤掉就判成派過了。
                         state.pop(key, None)
                         save_state(factory, state)
-                    print(f"{prefix}       {said}。退回實作站，換成 fac-ready")
-                elif back:
-                    print(f"{prefix}       {said}")
-            if skill == "fac-review" and now in REVIEW_LABELS:
-                redo = risk_mismatch(factory, number)
-                if not redo:
-                    (outcomes.get(REVIEW_REDO_KEY) or {}).pop(key, None)
-        if redo:
-            # 在這裡擋，不等證據貼完才由 autopilot 停下來（腳手架 #205）。
-            head, line = redo
-            wrote = f"第一行是「{line}」" if line else "PR 上沒有風險說明"
-            with WRITE_LOCK:
-                redone = outcomes.setdefault(REVIEW_REDO_KEY, {})
-                again = redone.get(key) == head
-                if again:
-                    redone.pop(key)
+                    print(f"{prefix}       風險說明對不上 head {head[:7]}（{wrote}）。換回 fac-in-pr，審查站重跑一次")
                 else:
-                    redone[key] = head
-            if again:
-                # 重跑過還是對不上。再派只是繞圈，等人看。照停下來的那條路走。
-                result, why = "stopped", "mismatch"
-                extra = (f"風險說明對不上 PR 的 head `{head[:7]}`：{wrote}。審查站重跑過一次還是這樣。")
-            elif edit_labels(factory, number, add=["fac-in-pr"], remove=[now]):
-                result = "redo"
+                    with WRITE_LOCK:
+                        redone.pop(key, None)
+                    print(f"{prefix}       風險說明對不上 head {head[:7]}（{wrote}），但換不回 fac-in-pr。照舊往下走")
+            if result in ("failed", "stopped"):
+                moved = to_decision(factory, number, now if why else sig) if result == "stopped" else None
+                if moved and why:
+                    moved = "fac-in-pr"  # 換回去是再審一次，不是拿著對不上的風險說明往下走
+                if moved:
+                    with WRITE_LOCK:
+                        state[key] = STOPPED_LABEL
+                        save_state(factory, state)
+                print(f"{prefix}       工人{'失敗了' if result == 'failed' else '停下來了'}。貼一則留言到 #{number}"
+                      + (f"，換成 {STOPPED_LABEL}" if moved else ""))
+                report(factory, number, skill, why or result, code, tail, blocked, moved, extra)
+            elif blocked:
+                print(f"{prefix}       工人被擋了 {len(blocked)} 次。貼一則留言到 #{number}")
+                report(factory, number, skill, "advanced", code, tail, blocked)
+            if skill == "fac-ship" and result == "advanced" and now is None:
+                # 上線站先關任務再撕標籤（腳手架 #197）。撕的那一步失敗，關著的任務留著 fac-evidence，
+                # 外迴圈算「從哪個標籤關掉」會被汙染（#104）。派工替它補撕，撕不掉也不影響派工。
+                edit_labels(factory, number, remove=[SHIP_LABEL])
+            if result == "advanced" and now and DISPATCH.get(now, (1,))[0] is None:
+                # 停在不派工的標籤（例如 fac-needs-decision）也記下來，跟主迴圈看到它時一樣。
+                # 不記的話，廠主在下一輪派工之前就回完、把標籤送回原站，
+                # 簽名跟這一次一樣，派工以為派過了，任務卡住（腳手架 #94）。
                 with WRITE_LOCK:
-                    state.pop(key, None)
+                    state[key] = now
                     save_state(factory, state)
-                print(f"{prefix}       風險說明對不上 head {head[:7]}（{wrote}）。換回 fac-in-pr，審查站重跑一次")
-            else:
-                with WRITE_LOCK:
-                    redone.pop(key, None)
-                print(f"{prefix}       風險說明對不上 head {head[:7]}（{wrote}），但換不回 fac-in-pr。照舊往下走")
-        if result in ("failed", "stopped"):
-            moved = to_decision(factory, number, now if why else sig) if result == "stopped" else None
-            if moved and why:
-                moved = "fac-in-pr"  # 換回去是再審一次，不是拿著對不上的風險說明往下走
-            if moved:
-                with WRITE_LOCK:
-                    state[key] = STOPPED_LABEL
-                    save_state(factory, state)
-            print(f"{prefix}       工人{'失敗了' if result == 'failed' else '停下來了'}。貼一則留言到 #{number}"
-                  + (f"，換成 {STOPPED_LABEL}" if moved else ""))
-            report(factory, number, skill, why or result, code, tail, blocked, moved, extra)
-        elif blocked:
-            print(f"{prefix}       工人被擋了 {len(blocked)} 次。貼一則留言到 #{number}")
-            report(factory, number, skill, "advanced", code, tail, blocked)
-        if skill == "fac-ship" and result == "advanced" and now is None:
-            # 上線站先關任務再撕標籤（腳手架 #197）。撕的那一步失敗，關著的任務留著 fac-evidence，
-            # 外迴圈算「從哪個標籤關掉」會被汙染（#104）。派工替它補撕，撕不掉也不影響派工。
-            edit_labels(factory, number, remove=[SHIP_LABEL])
-        if result == "advanced" and now and DISPATCH.get(now, (1,))[0] is None:
-            # 停在不派工的標籤（例如 fac-needs-decision）也記下來，跟主迴圈看到它時一樣。
-            # 不記的話，廠主在下一輪派工之前就回完、把標籤送回原站，
-            # 簽名跟這一次一樣，派工以為派過了，任務卡住（腳手架 #94）。
-            with WRITE_LOCK:
-                state[key] = now
-                save_state(factory, state)
-        elif result == "advanced" and now and skill == "fac-spec":
-            # 寫完一道、待核准，也當場記。廠主在下一次重排之前就退回的話，主迴圈看不到待核准那一段（腳手架 #216）。
-            spec = spec_for(factory, number)
-            if spec and spec_waiting(spec) and now == signature(now.split("|")[0], spec):
-                note_waiting(factory, state, key, now)
+            elif result == "advanced" and now and skill == "fac-spec":
+                # 寫完一道、待核准，也當場記。廠主在下一次重排之前就退回的話，主迴圈看不到待核准那一段（腳手架 #216）。
+                spec = spec_for(factory, number)
+                if spec and spec_waiting(spec) and now == signature(now.split("|")[0], spec):
+                    note_waiting(factory, state, key, now)
     if unclear:
         # 往前了沒已經判完。在這裡才換標籤，上面那一段看到的是工人自己留下的狀態。
         gate_hold(factory, state, number, unclear, prefix)
@@ -4830,6 +4861,10 @@ def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=Non
                 word = "失敗了" if last["result"] == "failed" else "停下來了"
                 say(number, label, "worker-failed" if last["result"] == "failed" else "worker-stopped",
                     f"派過，但工人{word}（{last.get('at', '')}）。要人出手。{skill}")
+            elif last.get("signature") == sig and last.get("result") == "advanced":
+                # 記成往前了，標籤卻還是派它時那一個：沒有真的往前，派工也不會再派（腳手架 #302）。
+                say(number, label, "advanced-stuck",
+                    f"工人記成往前了（{last.get('at', '')}），標籤卻沒變。派工不會再派，要人看一眼。{skill}")
             else:
                 say(number, label, "dispatched-before", f"已經派過了，跳過。{skill}")
             continue
