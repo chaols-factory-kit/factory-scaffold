@@ -104,6 +104,19 @@ RERUN_KEY = "verify_rerun"
 FIRST_RUN_SUFFIX = "-first"
 # 重派的那一次，派工在驗證站的 worktree 放這個檔案，告訴它第一次的差異圖在哪（fac-verify 7.1.1）。
 RERUN_FILE = ".factory/tmp/rerun-{n}.md"
+# 驗證站要不要多拍寬度。派工看 PR 的 diff 決定，不靠工人判斷（腳手架 #303）。
+WIDTHS_FILE = ".factory/tmp/widths-{n}.md"
+# diff 的哪幾行算「跟寬度有關」。factory.json 的 browser.width_patterns 沒寫就用這一組。
+# 用正規表示式比對 PR 增減的每一行，不分大小寫。
+WIDTH_PATTERNS = (
+    r"\b(max-|min-)?(inline-size|width)\s*:",
+    r"\bmargin(-left|-right|-inline)?\s*:[^;]*\bauto\b",
+    r"\b(justify-content|justify-items|justify-self|place-items|place-content|place-self|text-align)\s*:\s*center\b",
+    r"\b(grid-template-columns|columns|column-count|flex-basis|flex-wrap)\s*:",
+    r"@(media|container)\b",
+    r"\bposition\s*:\s*(sticky|fixed|absolute)\b",
+)
+WIDTHS_HITS_MAX = 12
 LEDGER = "docs/factory-log.md"
 
 # 要在隔離的 worktree 裡跑的站。
@@ -2814,6 +2827,57 @@ def verify_rerun(factory: Path, outcomes, state, number: int):
     return f"兩次比對不一致，第一次。換回 {back}，下一次重排重派驗證站"
 
 
+def width_hits(tree: Path, base: str, patterns):
+    """PR 增減的行裡跟寬度有關的那幾行：[(檔名, 行)]。讀不到 diff 回 None。"""
+    done = git(["diff", "-U0", "--no-color", f"origin/{base}...HEAD"], tree, check=False)
+    if done.returncode != 0:
+        return None
+    try:
+        rx = [re.compile(x, re.I) for x in patterns]
+    except re.error as e:
+        print(f"       factory.json 的 browser.width_patterns 有一條寫錯了：{e}。照預設的比")
+        rx = [re.compile(x, re.I) for x in WIDTH_PATTERNS]
+    hits, name = [], ""
+    for line in done.stdout.splitlines():
+        if line.startswith("+++ "):
+            name = line[6:] if line.startswith("+++ b/") else line[4:]
+        elif line.startswith("--- "):
+            continue
+        elif line[:1] in "+-" and any(r.search(line[1:]) for r in rx):
+            hits.append((name, line[1:].strip()[:120]))
+    return hits
+
+
+def write_widths_note(factory: Path, cwd: Path, conf, number: int):
+    """跟寬度有關的變更，告訴驗證站多拍哪幾種寬度、為什麼（腳手架 #303）。沒有就拿掉舊的。
+
+    判斷由派工做：工人自己挑的話，每一次挑的都不一樣，而一種寬度看不出置中沒置中。"""
+    path = cwd / WIDTHS_FILE.format(n=number)
+    path.unlink(missing_ok=True)
+    browser = conf.get("browser") or {}
+    extra = [w for w in browser.get("extra_widths") or [] if isinstance(w, int) and w > 0]
+    if not extra:
+        return
+    hits = width_hits(cwd, default_branch(factory), browser.get("width_patterns") or WIDTH_PATTERNS)
+    if hits is None:
+        why = "派工讀不到這個 PR 的 diff，不知道有沒有動到寬度。**照有動到的拍。**"
+    elif not hits:
+        return
+    else:
+        rows = "\n".join(f"| `{n}` | `{l.replace('|', '¦')}` |" for n, l in hits[:WIDTHS_HITS_MAX])
+        more = f"\n\n還有 {len(hits) - WIDTHS_HITS_MAX} 行沒列。" if len(hits) > WIDTHS_HITS_MAX else ""
+        why = f"這個 PR 增減了跟寬度有關的行：\n\n| 檔案 | 行 |\n|---|---|\n{rows}{more}"
+    widths = "、".join(str(w) for w in extra)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f"# #{number} 要多拍寬度\n\n"
+        f"派工寫的（腳手架 #303）。{why}\n\n"
+        f"這次變更碰到的畫面，除了 `browser.viewports` 那幾種，**再用寬度 {widths} 各截一張**。"
+        "高度照電腦那一種。只截圖，不錄影，不進兩次比對。見 fac-verify 3.5.3。\n",
+        encoding="utf-8")
+    print(f"       跟寬度有關，驗證站多拍 {widths}")
+
+
 def write_rerun_note(cwd: Path, outcomes, number: int, head: str):
     """重派的那一次驗證站：告訴它第一次不一致、差異圖在哪（腳手架 #279）。不是重派的就拿掉。"""
     path = cwd / RERUN_FILE.format(n=number)
@@ -4951,6 +5015,7 @@ def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=Non
         write_resumed(cwd, number, skill, sig, outcomes)
         if skill == "fac-verify":
             write_rerun_note(cwd, outcomes, number, remote_head(factory, number))
+            write_widths_note(factory, cwd, conf, number)
         if skill in WAIT_FOR_BLOCKERS:
             repo = repo or repo_name(factory)
             write_deps(factory, cwd, repo, number)
