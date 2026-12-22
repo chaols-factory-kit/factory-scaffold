@@ -267,7 +267,8 @@ playwright test -c .factory/tmp/playwright.config.cjs --output .factory/evidence
 | | |
 |---|---|
 | 副檔名 | `.spec.cjs`，用 `require('@playwright/test')`。Playwright 裝在映像的全域，`import` 找不到它 |
-| 錄影 | `test.use({ video: 'on' })`，尺寸照 `browser.viewports` 的 `desktop`。見 3.5.3 |
+| 錄影 | `test.use({ video: 'on', screenshot: 'on' })`，兩個一起開。尺寸照 `browser.viewports` 的 `desktop`。見 3.5.3 |
+| 結束時的截圖 | `screenshot: 'on'` 讓 Playwright 在每段結束、關頁面之前自己拍一張 `test-finished-<N>.png`，跟錄影放同一個資料夾。不經過你，不花 token。它保證每段錄影都有一張對得上的圖，**不保證是重點畫面** —— 最後一刻常常是操作完回到列表。重點那一刻照樣在腳本裡自己截，存進同一個資料夾。下游有你截的就用你的，`test-finished` 是退路（腳手架 #305） |
 | 指令 | 用映像裡的 `playwright`，不要用 `npx playwright`。後者找不到本地套件時會下載別的版本 |
 | 讀頁面 | 用 Playwright。這一站沒有 `curl` |
 | 不要 | `npm install` 任何東西。瀏覽器是工廠基礎設施，不進產品的依賴清單 |
