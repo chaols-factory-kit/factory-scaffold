@@ -1415,7 +1415,7 @@ def drop_stale_ready(factory: Path, number: int, rework, prefix=""):
 def ask_section(tail):
     """工人最後的輸出裡「## 要廠主決定」那一段，跟其餘的輸出。沒有那一段回 ("", tail)（腳手架 #262）。
 
-    那一段到下一個二級標題（通常是「## 工廠回饋」）為止，三級的「### 選項」算在裡面。
+    那一段到下一個二級標題（通常是「## 工廠回饋」）為止，三級的「### 問題 N」（舊的寫「### 選項」）算在裡面。
     有好幾段取最後一段：前面的多半是工人引用的舊問題。"""
     starts = [i for i, l in enumerate(tail) if ASK_RE.match(l) and l.lstrip().startswith("## ")]
     if not starts:
