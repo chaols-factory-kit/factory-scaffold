@@ -110,6 +110,14 @@ description: 實作站。在隔離的 worktree 裡寫 code，開一個 PR，在�
 | 有退回的理由 | 在同一個 PR 分支上修，推上去，PR 留言列出這一輪改了哪幾點。換回 `fac-in-pr` |
 | 找不到退回的理由 | **照 3.1.2 停下來**，問廠主要修什麼。**不要說「已經做完」** |
 
+**換回 `fac-in-pr` 撕的是 `fac-ready`**，不是退回之前的那個標籤（腳手架 #306）。派工退回時已經撕掉 `fac-evidence` 之類的標籤、貼了 `fac-ready`，你現在帶的就是 `fac-ready`。一律用這一條：
+
+```
+gh issue edit <編號> --remove-label fac-ready --add-label fac-in-pr
+```
+
+退回的留言寫「這一筆停在看證據」之類的，講的是退回之前，不是現在的標籤。
+
 換回 `fac-in-pr` 之後審查站與驗證站會再跑一輪。沒改東西就換回去，等於讓它們對同一個 commit 白跑。
 
 **派工會比對。** 退回的一輪結束時 PR 的 head 沒變、任務卻是 `fac-in-pr`，派工把它換成 `fac-needs-decision` 並在任務上說明。審查站與驗證站那一輪不跑。
