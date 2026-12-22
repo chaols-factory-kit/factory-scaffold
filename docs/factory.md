@@ -1184,6 +1184,16 @@ PR 分出去之後，預設分支動過整檔共用的檔案，才算要跟上�
 
 範本的 `skills` 是空的：第一次 build 之前映像不存在，列了也起不來。建廠第 5 站 build 過之後就該填。
 
+**留言的第一行是站名註記**（腳手架 #311）。控制台原本照留言貼出時的狀態標籤推定是哪一站寫的，而工人都是先換標籤、幾秒後才留言，留言被算進下一站。所以由程式加，不靠工人記得：
+
+| 誰貼的 | 從哪裡加 | 值 |
+|---|---|---|
+| 工人 | `.factory/worker/gh-shim.sh`。container 裡它就是 `gh`；在本機跑的站，`run-worker.sh` 把它放在 PATH 最前面。只管 `issue comment`、`pr comment`、`pr review`，與 `issue close`、`pr close` 的 `--comment` | `FAC_STATION`，`run-worker.sh` 帶這一站的 skill |
+| 派工 | `dispatch.py` 每一個貼留言的地方 | `dispatch` |
+| 代設核准 | `approve-spec.sh` | `approve-spec` |
+
+不是第三個約定：它是 `run-worker.sh` 範本的做法，一座工廠的 `run-worker.sh` 不帶，少的只是控制台歸站準不準。`gh api` 直接打的攔不到。派工讀留言時先拿掉這一行再比字頭。它只用來歸站，不拿來判權限。`gh-shim.sh` 留在工廠自己的 `worker/`，跟映像一起。
+
 #### 5.5.5.7 一次起好幾個工人
 
 `factory.json` 的 `dispatch.parallel` 是能並行的站同時最多幾個工人。哪幾站能並行，以 `dispatch.py` 的 `PARALLEL_OK` 為準。每一站為什麼不互相踩：
@@ -1405,7 +1415,7 @@ repo 搬過家的話，`gh api` 的 `{owner}/{repo}` 會解成舊的路徑。`GE
 
 **照樣停的：** 右下角、驗證站重跑一次還是兩次比對不一致、`fac-needs-info`、`fac-needs-decision`、`fac-wont-do`、工人失敗或停下來、外迴圈。`fac-needs-info` 是任務講不清楚，全自動的話工人只能猜，然後把猜的做出來。`fac-needs-decision` 有一半是疑似指令，那是資安。
 
-停下來的那一筆，派工在任務上留言說為什麼。同一個理由只貼一次，記在 `dispatch-outcome.json` 的 `autopilot`。合併的那一筆，派工在 PR 上留言：落在哪一格、CI、證據的 commit、廠主原話。
+停下來的那一筆，派工在任務上留言說為什麼。同一個理由只貼一次，記在 `dispatch-outcome.json` 的 `autopilot`。合併的那一筆，派工在 PR 上留言：落在哪一格、CI、證據的 commit、依哪一個設定。設定背後有廠主原話的，寫成引用，標明是開設定時說的、不是對這一筆（腳手架 #312）。
 
 **規格站要廠主逐條答的那一道，autopilot 不替他答。** 例如必須遵循的設計稿有做不到的地方（`fac-spec` 3.4.1）：規格站在 `spec.json` 寫 `hold`，派工看到就停（腳手架 #120）。任務內文的「待釐清事項」有會改範圍、而沒有人答的題目，也一樣（`fac-spec` 3.5）。分辨站會先問最會改範圍的三題，貼 `fac-needs-info`（`fac-triage` 3.4.3），而 `fac-needs-info` autopilot 本來就不替他答。**有建議又好撤銷的不算在內**，照建議走，見 5.5.7（腳手架 #190）。兩站都問，是因為「廠主原話沒提」被當成答案寫進規格的話，要等子任務都做完才看得到（腳手架 #131）。
 
