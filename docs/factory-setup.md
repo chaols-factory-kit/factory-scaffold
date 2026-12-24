@@ -463,7 +463,7 @@ flowchart LR
 | `required_linear_history` | **false** | merge queue 繞不過它，而隊列用 `MERGE` 產生合併 commit。回滾照樣一步：`git revert -m 1 <合併 commit>`。原本設 true，但合併 commit 一直是廠主的管理員身分繞過去的，那一條只在紙上（2026-12-10） |
 | `required_conversation_resolution` | true | 合併之前至少要碰過那些留言。那是讓「按通過」的成本不為零的其中一條 |
 | `dismiss_stale_reviews` | true | 新的 commit 推上去，舊的審查結果不算 |
-| `required_status_checks` | `contexts: ["factory-checks"]`，**`strict: true`** | CI 骨架的那一個 job。`strict` 讓 PR 先跟上預設分支才合併得了 —— 並行的幾塊陸續合併之後，沒跟上的那一塊檢查的是過時的那一份 |
+| `required_status_checks` | `contexts: ["factory-checks"]`，**`strict: true`** | CI 骨架的那一個 job。`strict` 讓 PR 先跟上預設分支才合併得了 —— 並行的幾筆陸續合併之後，沒跟上的那一筆檢查的是過時的那一份 |
 | `enforce_admins` | false | 廠主要能在工廠卡住的時候自己出手。這是刻意留的逃生門。**工人用廠主的權杖，所以工人也走得過這道門。** 規格站推 `specs/` 就是靠它，見 `security.md` 3.6.5 |
 
 **最後一列是現在的狀態，不是終點。**

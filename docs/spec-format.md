@@ -139,20 +139,20 @@ EARS 的價值是**句型固定，所以讀得出來驗不驗得了**。寫不�
 |---|---|---|
 | 1 | Overview | 一段。要改什麼 |
 | 2 | Goals / Non-Goals | 做與不做 |
-| 3 | **Boundary Commitments** | 這次改動切成哪幾塊。見 5.1 |
+| 3 | **Boundary Commitments** | 這次改動切成哪幾個 Boundary。見 5.1 |
 | 4 | Architecture | 架構 |
 | 5 | File Structure Plan | 哪些檔案會被改或新增 |
-| 6 | Components & Interfaces | 每塊的介面。見 5.2 |
+| 6 | Components & Interfaces | 每個 Boundary 的介面。見 5.2 |
 | 7 | Data Models | 資料模型 |
 | 8 | System Flows | 流程 |
 | 9 | Testing Strategy | 怎麼驗 |
 | 10 | Integration & Migration Notes | 上線順序 |
 | 11 | Open Questions / Risks | 還沒決定的、有風險的 |
-| 12 | **Requirements Traceability** | 每條需求對到哪一塊。見 5.3 |
+| 12 | **Requirements Traceability** | 每條需求對到哪一個 Boundary。見 5.3 |
 
 ### 5.1 Boundary Commitments
 
-把這次改動切成幾塊，每塊是一個可以獨立完成的單位。
+把這次改動切成幾個 Boundary，每一個是一個可以獨立完成的單位。
 
 它的用途在 `tasks.md`：每個任務標 `_Boundary: X_`，然後一個 Boundary 可以拆成一張子 issue。沒有 Boundary，大功能就拆不成能派工的任務。
 
@@ -160,7 +160,7 @@ EARS 的價值是**句型固定，所以讀得出來驗不驗得了**。寫不�
 
 ### 5.2 Full Block 與 Summary Only
 
-第 6 節的每一塊標一個深度：
+第 6 節的每一個 Boundary標一個深度：
 
 - **Full Block** —— 介面、型別、邊界條件都寫清楚。
 - **Summary Only** —— 一段話說明意圖就好。
@@ -171,9 +171,9 @@ EARS 的價值是**句型固定，所以讀得出來驗不驗得了**。寫不�
 
 ### 5.3 Requirements Traceability
 
-一張表，把第 4 節的每條驗收條件對到第 6 節的某一塊。
+一張表，把第 4 節的每條驗收條件對到第 6 節的某一個 Boundary。
 
-對不到的驗收條件表示設計漏了。對不到的塊表示在做沒人要的東西。
+對不到的驗收條件表示設計漏了。對不到的 Boundary表示在做沒人要的東西。
 
 ---
 
@@ -205,7 +205,7 @@ EARS 的價值是**句型固定，所以讀得出來驗不驗得了**。寫不�
 ### 6.2 兩個標籤
 
 - `_Requirements: 1.1, 1.2_` —— 這個任務滿足哪幾條驗收條件。接回 `requirements.md`。
-- `_Boundary: X_` —— 這個任務屬於哪一塊。接回 `design.md` 第 3 節，用來拆子 issue。
+- `_Boundary: X_` —— 這個任務屬於哪一個 Boundary。接回 `design.md` 第 3 節，用來拆子 issue。
 
 兩個標籤都要寫。它們讓三份文件互相咬住。
 
