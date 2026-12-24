@@ -2417,15 +2417,36 @@ def open_blockers(factory: Path, repo: str, number):
 
     還開著、而且它的 PR 還沒合併的才算（腳手架 #155）。後面那一筆要的是前面的 code 在預設分支上，
     不是上線站把任務關掉。上線站停下來的話，等的那一串原本全部跟著停，而它們要的東西早就合併了。
-    沒有自己的 PR 的任務（拆成子任務的功能）照舊等它關掉：規格站收尾才關它，那時每一筆都做完了。"""
+    沒有自己的 PR 的任務（拆成子任務的功能）照舊等它關掉：規格站收尾才關它，那時每一筆都做完了。
+
+    別的 repo 的也等它關掉，不查 PR（腳手架 #326）。`task/<編號>` 是這個 repo 的分支，
+    拿別的 repo 的編號去查，會查到這裡同編號的 PR，剛好合併過就當成不用等。
+    這個 repo 的回 int，別的 repo 的回 "owner/name#N"，用 blocker_ref 印。"""
     done = subprocess.run(
         ["gh", "api", f"repos/{repo}/issues/{number}/dependencies/blocked_by",
-         "--jq", '[.[] | select(.state == "open") | .number]'],
+         "--jq", '[.[] | select(.state == "open") | [.number, (.repository_url // "")]]'],
         cwd=factory, capture_output=True, text=True,
     )
     if done.returncode != 0:
         return None
-    return [n for n in json.loads(done.stdout or "[]") if pr_state(factory, n) != "MERGED"]
+    out = []
+    for n, url in json.loads(done.stdout or "[]"):
+        other = other_repo(repo, url)
+        if other:
+            out.append(f"{other}#{n}")
+        elif pr_state(factory, n) != "MERGED":
+            out.append(n)
+    return out
+
+
+def other_repo(repo: str, url: str):
+    """blocked-by 掛的那一筆在別的 repo 就回 "owner/name"，同一個 repo 或看不出來回 None（腳手架 #326）。"""
+    name = "/".join((url or "").rstrip("/").split("/")[-2:])
+    return name if url and name.lower() != repo.lower() else None
+
+
+def blocker_ref(n) -> str:
+    return f"#{n}" if isinstance(n, int) else str(n)
 
 
 def waiting_on(factory: Path, repo: str, number: int):
@@ -2448,13 +2469,14 @@ def waiting_on(factory: Path, repo: str, number: int):
     )
     if done.returncode != 0:
         return None
-    ids = [f"#{n}" for n in mine]
+    ids = [blocker_ref(n) for n in mine]
     parent = done.stdout.strip()
     if parent:
         theirs = open_blockers(factory, repo, parent)
         if theirs is None:
             return None
-        ids += [f"#{n}（母任務 #{parent} 掛的）" for n in theirs if n != number and f"#{n}" not in ids]
+        ids += [f"{blocker_ref(n)}（母任務 #{parent} 掛的）" for n in theirs
+                if n != number and blocker_ref(n) not in ids]
         # 母任務的規格還在 spec/<母任務> 上、沒合併進預設分支：子任務從預設分支開，讀不到它（腳手架 #172）。
         if spec_branch_ref(factory, parent):
             ids.append(f"母任務 #{parent} 的規格 PR（spec/{parent} 還沒合併）")
@@ -2475,12 +2497,21 @@ def write_deps(factory: Path, cwd: Path, repo: str, number: int):
         if not who:
             continue
         done = subprocess.run(["gh", "api", f"repos/{repo}/issues/{who}/dependencies/blocked_by",
-                               "--jq", "[.[] | {number, state}]"], cwd=factory, capture_output=True, text=True)
+                               "--jq", "[.[] | {number, state, repository_url}]"], cwd=factory, capture_output=True, text=True)
         if done.returncode != 0:
             rows.append(f"| #{who} 掛的 | 讀不到 | | |")
             continue
         for dep in json.loads(done.stdout or "[]"):
             n = dep.get("number")
+            other = other_repo(repo, dep.get("repository_url"))
+            if other:
+                # 別的 repo 的不查 PR：task/<編號> 是這個 repo 的分支（腳手架 #326）。
+                ref = f"{other}#{n}"
+                if ref not in seen:
+                    seen.add(ref)
+                    rows.append(f"| {ref}{by} | {dep.get('state')} | 別的 repo，不查 | "
+                                f"{'不適用，任務關了' if dep.get('state') == 'closed' else '不適用，等它關掉'} |")
+                continue
             if n in seen or n == number:
                 continue
             seen.add(n)
