@@ -1275,6 +1275,7 @@ PR 找不到，或關了沒合併，照舊不派，並印出原因。
 | pull 進來的 `dispatch.py` 或 `sandbox.py` 跟起跑時不一樣，就不再派新的。手上的工人結束之後，`exec` 成新程式重來 | 接力只要一直有工作就不結束。磁碟上的腳本是新的、記憶體裡的派工是舊的，兩邊混著跑：舊派工把規格站派到主 checkout，新的 `push-spec.sh` 拒絕推（腳手架 #176） |
 | 有站要跑在 container 時，每一次重排之前看執行層連不連得到。連不到就不派新的 | 工人起不來，會記成失敗，而它沒有錯（腳手架 #203） |
 | 有工人斷網結束之後，每一次重排之前試連模型的 API。連不到就不派新的，停派原因 `network-down` | 斷網期間起的工人一定又斷，很快用完重派的次數（腳手架 #336） |
+| 排任務途中問 GitHub 失敗，這一次就不排，馬上印出原因，停派原因 `github-down`，下一次重排再試。手上沒有工人在跑才退出，交給 cron。repo 名稱問到一次就留著用 | 以前直接退出，而退出要等手上的工人全部結束：不補位、不上線，cron 也拿不到鎖。factory-console 一晚停了兩次，36 分鐘與 15 分鐘（腳手架 #357） |
 | 監控與外迴圈等產品產線的工人都結束才排 | 監控站也跑在主 checkout |
 | `plan` 只看一次；`--only` 起那一個工人、等它結束，不重排 | `plan` 不派工。`--only` 是廠主點名一站 |
 
@@ -1301,7 +1302,7 @@ PR 找不到，或關了沒合併，照舊不派，並印出原因。
 | `at` | UTC |
 | `github` | `gh api rate_limit` 的 REST 與 GraphQL：剩多少、上限、重置的 epoch 秒。讀不到是 `null` |
 | `running`、`started` | 這一次重排之後在跑的工人數、這一次新起的 |
-| `halt` | 停派的原因，固定這幾種：`github-quota`、`usage-limit`、`code-changed`、`max-starts`、`docker-down`、`github-app`、`network-down`（腳手架 #336）、`monitor-due`（#344）。沒停是 `null`。`docker-down` 是執行層連不到，換了別種也叫這個名字，控制台認的是它 |
+| `halt` | 停派的原因，固定這幾種：`github-quota`、`usage-limit`、`code-changed`、`max-starts`、`docker-down`、`github-app`、`network-down`（腳手架 #336）、`monitor-due`（#344）、`github-down`（#357，斷線之前起的工人照實記在 `started`）。沒停是 `null`。`docker-down` 是執行層連不到，換了別種也叫這個名字，控制台認的是它 |
 | `machine.cpu` | `threads` 是執行緒數。`busy` 是 CPU 忙幾成，`wait` 是有幾成的時間有工作在等 CPU，都是 0 到 1。兩個都是上一次記到這一次的平均，`seconds` 是這段多長。派工剛起來的第一行沒有上一次，只量 1 秒。讀不到是 `null`；核心沒開壓力統計時只有 `wait` 是 `null` |
 | `machine.memory` | `used` 與 `total`，位元組。快取不算已用。讀不到是 `null` |
 
