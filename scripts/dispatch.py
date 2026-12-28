@@ -184,6 +184,9 @@ EVIDENCE_DIR = ".factory/evidence"
 # 驗證站的腳本與設定檔寫在它 worktree 的 .factory/tmp/，跑完就丟。派工把它們跟證據一起搬回這裡（腳手架 #259）。
 VERIFY_SCRIPT_DIR = "script"
 VERIFY_SCRIPT_GLOBS = ("*.spec.cjs", "playwright.config.cjs")
+# 驗證站的腳本寫錯，修好後只重跑失敗的段落，輸出到 run1-retry1、run1-retry2……（腳手架 #364）。
+# Playwright 開跑時清掉整個 --output，寫回 run1 會把通過的錄影清掉；驗證站又沒有 cp、mv。所以由派工併回 run1。
+RETRY_DIR_RE = re.compile(r"^run1-retry(\d+)$")
 # 退回實作站時，派工把上一輪驗證站的腳本與失敗現場放進實作站 worktree 的這裡（腳手架 #259）。
 VERIFY_HANDOFF_DIR = ".factory/tmp/verify"
 
@@ -2549,12 +2552,35 @@ def mismatch_reason(factory: Path, pr, evidence: str, head: str = "", outcomes=N
                "多半是要比的東西沒出現，不是不一致：看證據留言，產品壞了就說退回")
 
 
+def fold_retries(src: Path):
+    """run1-retry<N>/ 的段落併回 run1/，編號小的先併，同一段後面的蓋過前面的（腳手架 #364）。
+
+    一段一個資料夾，名字由腳本與段落的標題決定，所以修好重跑的那一段跟 run1 裡失敗的那一份同名，整個換掉。
+    .last-run.json 不搬：run1 的那一份說的是第一次跑。併完把 retry 資料夾刪掉，控制台只讀 run1。"""
+    for run1 in src.glob("pr-*/**/run1"):
+        if not run1.is_dir():
+            continue
+        retries = sorted((d for d in run1.parent.iterdir() if d.is_dir() and RETRY_DIR_RE.match(d.name)),
+                         key=lambda d: int(RETRY_DIR_RE.match(d.name).group(1)))
+        for retry in retries:
+            for seg in retry.iterdir():
+                if not seg.is_dir():
+                    continue
+                target = run1 / seg.name
+                if target.exists():
+                    shutil.rmtree(target)
+                shutil.move(str(seg), str(target))
+            shutil.rmtree(retry)
+
+
 def drop_verify_tree(factory: Path, tree: Path):
     """證據搬回工廠的 .factory/evidence/，然後整個 worktree 丟掉。
 
     驗證站只寫得進 .factory/evidence/ 與 .factory/tmp/，所以 --force 丟掉的只有暫存與裝好的依賴。"""
     src = tree / EVIDENCE_DIR
     keep_verify_script(tree, src)
+    if src.is_dir():
+        fold_retries(src)
     if src.is_dir():
         # 好幾筆驗證並行時，一次搬一筆（腳手架 #128）。
         with WRITE_LOCK:
