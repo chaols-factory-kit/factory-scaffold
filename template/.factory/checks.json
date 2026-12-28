@@ -5,7 +5,15 @@
   "commands": {
     "install": "{{INSTALL_COMMAND}}",
     "test": "{{TEST_COMMAND}}",
+    "test_related": "",
+    "test_related_note": "選填。只跑跟這個分支的改動有關的測試，比的是預設分支。填了，實作站就跑這一條，整套交給 CI；空的就照舊跑 test（腳手架 #355）",
     "build": "{{BUILD_COMMAND}}"
+  },
+
+  "install_cache": {
+    "key": [],
+    "paths": [],
+    "note": "選填。依賴沒變就複製現成的，不重裝（腳手架 #353）。key 是決定裝出什麼的檔案，例如鎖定檔；paths 是裝好的目錄。都是相對路徑。空的就照舊每次裝"
   },
 
   "ci": [

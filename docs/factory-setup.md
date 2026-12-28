@@ -281,6 +281,8 @@
 | 跑哪一站要的 | 填在哪 | 空的會怎樣 |
 |---|---|---|
 | 測試與建置指令 | `checks.json` 的 `commands` | 實作站跑不了測試 |
+| 只跑相關測試的指令（選填） | `checks.json` 的 `commands.test_related` | 實作站照舊跑整套。整套超過 10 分鐘的工廠要填。填之前改一個樣式檔或資料檔試一次：照引用關係挑的工具，漏掉直接讀檔案的測試。要是工人的允許清單跑得動的一條指令。見 `fac-implement` 3.3.2 |
+| 依賴存一份現成的（選填） | `checks.json` 的 `install_cache` | 每一輪都重裝。見 `docs/factory.md` 5.5.5 |
 | 隔離的 worktree | `factory.json` 的 `isolation` | 實作站污染工作目錄 |
 | 起工人的指令 | `factory.json` 的 `worker.command` | **整條線一筆都跑不動** |
 | 合約三項的形狀 | `contract.json` | 驗證站無從操作產品 |
