@@ -5805,6 +5805,8 @@ def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=Non
     gaps = None
     repo = None
     parallel = parallel_of(conf)
+    # 剛跟上預設分支、下一次重排才起審查站的那幾筆，這一次替它們留的位子（腳手架 #365）。
+    reserved = 0
     running = {} if running is None else running
     started = 0
     WAITING.clear()
@@ -6040,7 +6042,7 @@ def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=Non
         if action == "run":
             if skill in PARALLEL_OK:
                 away = pick_machine(factory, conf, skill, [j[0] for j in running.values()])
-                if not away and sum(1 for j in running.values() if j[1] in PARALLEL_OK and j[0] not in SENT) >= parallel:
+                if not away and sum(1 for j in running.values() if j[1] in PARALLEL_OK and j[0] not in SENT) + reserved >= parallel:
                     say(number, label, "slots-full", f"等位子。並行的 {parallel} 個位子都有工人。{skill}")
                     continue
             elif any(j[1] not in PARALLEL_OK for j in running.values()):
@@ -6050,6 +6052,10 @@ def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=Non
             followed = follow_shared(factory, state, outcomes, number, label, labels)
             if followed:
                 say(number, label, "follow-shared", f"不派工。{followed}")
+                # 跟上只花幾秒，下一次重排就要起審查站。這一次替它留一個位子，不讓順序較後的實作、規格占走（腳手架 #365）。
+                # 只留到這一次排任務結束：下一次重排它排在前面，自己拿得到；退回實作站或換不回標籤的不留。
+                if "退回實作站" not in followed and "換不回" not in followed:
+                    reserved += 1
                 continue
             clash = conflict_first(factory, state, outcomes, number, label, labels)
             if clash:
