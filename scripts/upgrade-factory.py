@@ -6,14 +6,19 @@
 工人碰不到腳手架，派給工人一定卡住。
 
 用法：
-    upgrade-factory.py <工廠目錄> [--check]
+    upgrade-factory.py <工廠目錄> [--check] [--offline]
 
 工廠目錄給一個 git worktree，不要給廠主正在用的那一份 checkout。
 --check 只印會改什麼，不寫檔。
+--offline 連不上遠端時才用：明說不查腳手架是不是最新的。
 
 它做的事，照順序：
 
 1. 腳手架的 template/ 與 scripts/ 有未 commit 的改動就停。版本要對得到一個 commit。
+1.1 先 `git fetch`。腳手架本機落後遠端的預設分支就停，印要跑的指令。連不上就停，
+   說沒查到，不當成最新（腳手架 #348）。
+1.2 工廠記的 commit 在腳手架裡找不到、或比這一份新（倒退）、或兩邊分岔，都停。
+   只比「一不一樣」的話，落後的 checkout 會把工廠換回舊版，而且印得像升級。
 2. `shared-hashes.py verify` 那座工廠。不符就停：那份檔案被本地改過，要廠主決定。
 3. 工廠有、範本沒有的共用檔案就停：腳手架拿掉了它，刪不刪要人決定。
 4. 整檔共用的換成範本的；混合檔案（CLAUDE.md、CONTEXT.md）只換標記之間那一段。
@@ -52,6 +57,35 @@ def git(*args: str) -> str:
     return subprocess.run(
         ["git", "-C", str(SCAFFOLD), *args], check=True, capture_output=True, text=True
     ).stdout.strip()
+
+
+def git_ok(*args: str) -> bool:
+    return subprocess.run(["git", "-C", str(SCAFFOLD), *args], capture_output=True).returncode == 0
+
+
+def remote_gap():
+    """本機跟遠端預設分支比。回 None 表示跟上了；否則回一段要印的話。"""
+    if not git_ok("fetch", "--quiet", "origin"):
+        return ("連不上腳手架的遠端，沒查到本機是不是最新的。\n"
+                "網路好了再跑；確定要用本機這一份，加 --offline。")
+    ref = subprocess.run(
+        ["git", "-C", str(SCAFFOLD), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    if not ref:
+        git_ok("remote", "set-head", "origin", "--auto")
+        ref = subprocess.run(
+            ["git", "-C", str(SCAFFOLD), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+            capture_output=True, text=True,
+        ).stdout.strip()
+    if not ref:
+        return "讀不到腳手架遠端的預設分支，沒查到本機是不是最新的。加 --offline 才照本機跑。"
+    if git_ok("merge-base", "--is-ancestor", ref, "HEAD"):
+        return None
+    behind = git("rev-list", "--count", f"HEAD..{ref}")
+    branch = ref.split("/", 1)[1]
+    return (f"腳手架本機落後 {ref} {behind} 個 commit。用舊的升級會把工廠換回舊版。\n"
+            f"先跑：git -C {SCAFFOLD} checkout {branch} && git -C {SCAFFOLD} pull --ff-only")
 
 
 def index_mode(repo: Path, rel: str):
@@ -109,8 +143,9 @@ def note_gaps(factory: Path, wanted):
 
 
 def main(argv) -> int:
-    args = [a for a in argv[1:] if a != "--check"]
+    args = [a for a in argv[1:] if a not in ("--check", "--offline")]
     check = "--check" in argv[1:]
+    offline = "--offline" in argv[1:]
     if len(args) != 1:
         raise SystemExit(__doc__)
     factory = Path(args[0]).resolve()
@@ -121,8 +156,33 @@ def main(argv) -> int:
     commit = git("rev-parse", "HEAD")
     version = git("describe", "--tags", "--always")
 
+    # 第 1.1 步：本機的腳手架要是遠端最新的那一份。
+    if offline:
+        print("--offline：沒有查腳手架本機是不是最新的。")
+    else:
+        gap = remote_gap()
+        if gap:
+            print(gap)
+            print("\n停下來。沒有寫檔。")
+            return 1
+
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     old = (manifest.get("scaffold") or {}).get("commit", "")
+
+    # 第 1.2 步：只准往前。
+    if old and old != commit:
+        why = None
+        if not git_ok("cat-file", "-e", f"{old}^{{commit}}"):
+            why = f"工廠記的腳手架 commit {old[:7]} 在這一份腳手架裡找不到。可能是別的分支或別的 clone 升級的。"
+        elif git_ok("merge-base", "--is-ancestor", commit, old):
+            why = f"這是倒退：工廠裝的 {old[:7]} 比這一份腳手架 {commit[:7]} 新。照跑會把共用零件換回舊的。"
+        elif not git_ok("merge-base", "--is-ancestor", old, commit):
+            why = f"工廠裝的 {old[:7]} 跟這一份腳手架 {commit[:7]} 分岔，不是往前升級。"
+        if why:
+            print(why)
+            print("\n停下來。沒有寫檔。")
+            return 1
+
     if old == commit:
         print(f"已經是腳手架 {version}。沒有要換的。")
         return 0
