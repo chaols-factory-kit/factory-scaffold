@@ -17,6 +17,8 @@
 .factory/dispatch-rounds.jsonl
 # 每一筆為什麼往下走或沒往下走，每一次重排整份覆寫（腳手架 #273）。這台機器上的事。
 .factory/dispatch-waiting.json
+# 每一台機器的狀況，派工每分鐘問一次（腳手架 #354）。這台機器上的事。
+.factory/dispatch-machines.json
 
 # 每一輪工人的動作紀錄。這台機器上的事，不進版本控制。
 .factory/runs/

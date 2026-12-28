@@ -156,6 +156,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | `dispatch.py` 的 `DISPATCH` 表 | `docs/factory.md` 5.5 的派工表。兩邊是同一張表 |
 | `shared-hashes.py` 的共用判定 | `docs/skills-layering.md` 第 2 節與 6.1 |
 | `template/.factory/sandbox.py` 加一種執行層 | `docs/factory.md` 5.5.5.2，並對 `docs/security.md` 的架構規則逐條重驗。`scripts/dispatch.py` 也讀這一份，沒有第二份 |
+| `template/.factory/remote.py` 的斷線時間或狀況檔欄位 | `docs/factory.md` 5.5.5.12。控制台照那張表讀 |
 | `new-factory.sh` 填哪些佔位符 | `docs/factory-setup.md` 第 2 節。它只填腳手架自己知道的那三個 |
 | `import-profile.py` 印的關卡嚴重性 | `template/CLAUDE.md` 的「廠主要改停在哪幾關」。同一組話 |
 | `attach-console.sh` 怎麼叫 `cli.mjs` | `docs/factory.md` 2.1 的「控制台」。旗標是控制台 repo 定的，對它的 `deploy/README.md` |
@@ -926,6 +927,9 @@ factory-console 回報的九筆。#350、#351 寫明「先放著，等廠主說�
 | 工廠回饋**留到外迴圈讀過**；合併時路徑也換掉；**失敗的動作由 `trace-stats.py` 照種類彙總**，監控站寫進帳本，不進佇列、不開任務 | 300 條只留得住一天。失敗的動作大多是正常的（寫測試會紅），進佇列會淹掉真的訊號；`docs/known-errors.md` 記正常的那幾種。只印種類不印全文，`trace-stats.py` 原本的保證不破（#347） |
 | `upgrade-factory.py` **先 fetch，本機落後、倒退、分岔、找不到工廠的 commit 都停**。連不上就停，`--offline` 才照本機跑 | 只比一不一樣的話，落後的 checkout 會把工廠換回舊版，而且印得像升級（#348） |
 | `tasks.md` **每個頂層項目寫 `_Depends: …_`**，`none` 是不用等，沒寫是沒寫。開子任務的 `--blocked-by` 照它 | 核准拆任務那一道時子任務還沒開，控制台只能讀 `tasks.md`；順序寫在一句話裡，每份寫法不同（#349） |
+| **一主多輔**：主機派工，輔機只跑工人，現在只有驗證站。接在 `sandbox.py`，做法收進 `remote.py` | 鎖與狀態檔都在一台機器上，兩台各派會派到同一筆。接在這裡，工廠自己的 `run-worker.sh` 不用改（#354） |
+| 主機的訊號**跟著收輸出一起送**，不靠每分鐘那一次問 | 派工死了而 cron 還在問的話，沒有人收的工人會一直跑下去（#354） |
+| commit 由主機經 SSH 推、映像由主機送，輔機不自己抓、不自己建 | 私有 repo 不用把權杖給輔機的 git；重建會抓到不同版的基底，兩台就不一樣（#354） |
 
 ---
 
@@ -1038,6 +1042,7 @@ factory-scaffold/
       deploy-wait.py            ✓ 上線站在拉式部署下寫觸發檔、等狀態檔。整檔共用
       app-token.py              ✓ 派工與工人換 GitHub App 權杖。整檔共用
       sandbox.py                ✓ 執行層用哪一種。派工、CI、起工人都經過它。整檔共用
+      remote.py                 ✓ 工人跑在輔機上。兩台都跑這一份。整檔共用
       run-worker.sh             ✓ 起一個工人。**這座工廠自己的**，不是共用層
       worker/                   ✓ 工人的映像與動作紀錄。這座工廠自己的
     .github/workflows/
