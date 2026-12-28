@@ -1315,7 +1315,7 @@ PR 找不到，或關了沒合併，照舊不派，並印出原因。
 **每一筆為什麼往下走或沒往下走，寫在 `.factory/dispatch-waiting.json`**（腳手架 #273）。跟上一份同一個時鐘：每一次重排整份覆寫。不進版本控制。
 
 ```json
-{"at": "2026-12-16T05:00:00Z", "halt": null, "tasks": [
+{"at": "2026-12-16T05:00:00Z", "halt": null, "halt_reason": null, "tasks": [
   {"number": 812, "label": "fac-evidence", "code": "pr-missing", "human": true, "reason": "不派工。PR 關了但沒有合併。…", "at": "2026-12-16T05:00:00Z"}
 ]}
 ```
@@ -1323,11 +1323,14 @@ PR 找不到，或關了沒合併，照舊不派，並印出原因。
 | 欄位 | 內容 |
 |---|---|
 | `halt` | 跟 `dispatch-rounds.jsonl` 同一組。主 checkout 不在預設分支上是 `off-default-branch`：後面讀的每一份設定都來自那個分支，所以整輪不派（腳手架 #288）。停派的那幾次沒有重排，`tasks` 是上一次看到的樣子，每一筆帶自己的 `at` |
+| `halt_reason` | 停派時是 `HALT_REASONS` 那一句，沒停派是 `null`。看得出是整座工廠停派、為什麼（腳手架 #362） |
 | `tasks[].label` | 狀態標籤。沒有是 `null` |
 | `tasks[].code` | 代號。固定的一組，在 `dispatch.py` 的 `WAIT_CODES`。**控制台認它，不認 `reason`** —— 印的字之後會改 |
 | `tasks[].human` | 要不要人動手。是 `true` 的，不動它派工永遠不會再往下派 |
 | `tasks[].reason` | 印在輸出裡的那一句，給人看 |
 | `tasks[].cause` | 只有 `code` 是 `held` 的那幾筆有。停下來的是哪一種，固定的一組，在 `dispatch.py` 的 `HELD_CAUSES`。認不出的是 `other`（腳手架 #278） |
+
+停派時 `tasks` 拿掉 `slots-full` 與 `main-checkout-busy`：停派之後不再排任務，位子可能早就空了，真正在等的是停派的原因。其他代號照舊是上一次看到的，它們不因停派而過期（腳手架 #362）。
 
 `cause` 在產生理由的地方一起給，不從 `reason` 的字猜。控制台照它寫短句，整句 `reason` 留給展開看的人。`code` 照舊是 `held`，不認得 `cause` 的控制台不受影響。
 
