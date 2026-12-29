@@ -1,0 +1,8 @@
+{
+  "title": "改了工廠卻沒記帳，CI 不讓合併",
+  "stations": ["實作站", "外迴圈", "CI"],
+  "before": "改工廠要記帳只寫在規則裡，漏了沒人發現",
+  "after": "改了 skill、.factory/、CLAUDE.md 或 CONTEXT.md，帳本沒多一列就紅。預覽情境、合約宣告、指令宣告不算",
+  "gates": "stricter",
+  "issues": [350]
+}

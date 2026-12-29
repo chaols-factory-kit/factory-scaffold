@@ -73,7 +73,7 @@ DISPATCH = {
 NOT_BY_LABEL = [
     ("fac-evidence 而 PR 合併了", "fac-ship", "唯一有部署權限的那一個。派工去問 PR"),
     ("帳本量測最後一列不是今天", "fac-monitor", "從帳本算，不用排程器。一天最多起一次"),
-    ("帳本的帳超過門檻天數", "fac-improve-*", "不起工人，開一筆 fac-needs-decision 提醒廠主"),
+    ("帳本的帳超過門檻天數", "fac-outer", "開一筆 fac-outer，派工推它走外迴圈的六站。決定與改的不一樣要廠主"),
 ]
 
 KIND_LABELS = {"fac-kind-bug", "fac-kind-feature", "fac-kind-copy", "fac-kind-chore"}
@@ -341,7 +341,6 @@ MONITOR_KEY = "monitor"
 IMPROVE_KEY = "improve"
 IMPROVE_SKILLS = ("fac-improve-triage", "fac-improve-spec", "fac-improve-implement",
                   "fac-improve-review", "fac-improve-verify")
-IMPROVE_TITLE = "派工提醒：外迴圈到期"
 IMAGE_TITLE = "派工提醒：工人映像重建失敗"
 # 上一次自己重建失敗的紀錄。在 tmp/ 底下，不進版本控制；不見了只是早一點再試一次。
 IMAGE_FILE = ".factory/tmp/dispatch-image.json"
@@ -868,7 +867,7 @@ def plan(factory: Path):
     issues = sorted(issues, key=lambda i: order[i["number"]])
     jobs = []
     for issue in issues:
-        if any(l["name"] in UPGRADE_LABELS for l in issue["labels"]):
+        if any(l["name"] in UPGRADE_LABELS or l["name"] == OUTER_LABEL for l in issue["labels"]):
             # 升級的請求不是產品產線的任務，由 upgrade_tick 處理（腳手架 #351）。
             continue
         label = status_label([l["name"] for l in issue["labels"]])
@@ -5670,6 +5669,11 @@ def main(argv):
                     upgrade_tick(factory, conf)
                 except Exception as e:  # noqa: BLE001  升級壞了不能讓派工停下來
                     print(f"升級   出錯了，這一次跳過：{e}")
+                if pool is not None and not ("limit" in results):
+                    try:
+                        outer_tick(factory, conf, outcomes, worker, pool, running)
+                    except Exception as e:  # noqa: BLE001  外迴圈壞了不能讓派工停下來
+                        print(f"外迴圈 出錯了，這一次跳過：{e}")
             try:
                 jobs = plan(factory)
             except GitHubFailed as e:
@@ -6235,8 +6239,12 @@ def scheduled(factory: Path, conf, state, outcomes, worker):
     monitor, improve = due(factory, conf, outcomes)
     if monitor:
         run_monitor(factory, conf, outcomes, worker)
-    if improve:
-        remind_improve(factory, conf, outcomes)
+    if improve and (outcomes.get(IMPROVE_KEY) or {}).get("day") != today().isoformat():
+        # 到期就開一筆 fac-outer，不再只開提醒（腳手架 #350）。下一次接力由 outer_tick 推它。
+        open_ones = subprocess.run(["gh", "issue", "list", "--state", "open", "--label", OUTER_LABEL, "--json", "number"],
+                                   cwd=factory, capture_output=True, text=True)
+        if open_ones.returncode == 0 and not json.loads(open_ones.stdout or "[]"):
+            outer_open(factory, conf, outcomes)
 
 
 def run_monitor(factory: Path, conf, outcomes, worker):
@@ -6293,48 +6301,6 @@ def run_monitor(factory: Path, conf, outcomes, worker):
         if why:
             outcomes[MONITOR_KEY]["why"] = why
         save_json(factory, OUTCOME_FILE, outcomes)
-
-
-def remind_improve(factory: Path, conf, outcomes):
-    """外迴圈到期。開一筆任務提醒廠主，不起工人（腳手架 #112）。
-
-    外迴圈的四條硬規則有一條是「沒有廠主點頭不准改」，而 cron 起的工人上面沒有人。
-    提醒貼 fac-needs-decision：派工不派它，控制台把它列在待決定。"""
-    open_ones = subprocess.run(
-        ["gh", "issue", "list", "--state", "open", "--search", f"{IMPROVE_TITLE} in:title",
-         "--json", "number", "--jq", ".[].number"],
-        cwd=factory, capture_output=True, text=True,
-    )
-    if open_ones.returncode == 0 and open_ones.stdout.strip():
-        print(f"外迴圈 提醒還開著：#{open_ones.stdout.split()[0]}。待決定")
-        return
-    every = (conf.get("dispatch") or {}).get("improve_every_days", 7)
-    names = "\n".join(f"- `{n}`" for n in IMPROVE_SKILLS)
-    body = (f"派工：外迴圈到期了。帳本「帳」那一節的最後一列，或上一次提醒，距今超過 {every} 天。\n\n"
-            "外迴圈要你點頭才改檔案，所以派工不替你起它。在對話裡一份一份跑：\n\n"
-            f"{names}\n\n"
-            "每一份撈訊號、提案，一次最多兩條。沒有值得提的就說沒有。跑完關掉這一筆。\n\n"
-            f"下一次提醒是 {every} 天後，或帳本多一列之後的 {every} 天，取晚的。\n"
-            + feedback_summary(factory))
-    tmp = factory / ".factory" / "tmp"
-    tmp.mkdir(parents=True, exist_ok=True)
-    path = tmp / "dispatch-improve.md"
-    path.write_text(body, encoding="utf-8")
-    done = subprocess.run(
-        ["gh", "issue", "create", "--title", IMPROVE_TITLE,
-         "--label", "fac-needs-decision", "--body-file", str(path)],
-        cwd=factory, capture_output=True, text=True,
-    )
-    if done.returncode != 0:
-        print(f"外迴圈 提醒開不了：{done.stderr.strip()}")
-        return
-    url = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else ""
-    print(f"外迴圈 開了提醒 {url}")
-    at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    outcomes[IMPROVE_KEY] = {"skill": "fac-improve-*", "result": "reminded",
-                             "issue": url.rsplit("/", 1)[-1], "at": at,
-                             "day": today().isoformat()}
-    save_json(factory, OUTCOME_FILE, outcomes)
 
 
 # ── 腳手架升級（腳手架 #351） ──
@@ -6508,43 +6474,27 @@ def upgrade_follow(factory: Path, up, labels):
     """PR 開了之後：合併了就收，CI 紅就停，綠了而且不用確認（或確認了）就合併。"""
     job = up["job"]
     number = job["issue"]
-    done = subprocess.run(["gh", "pr", "view", job["branch"], "--json", "state,statusCheckRollup,mergeStateStatus"],
-                          cwd=factory, capture_output=True, text=True)
-    if done.returncode != 0:
+    if job.get("needs_confirm") and UPGRADE_CONFIRM_LABEL not in labels:
+        done = subprocess.run(["gh", "pr", "view", job["branch"], "--json", "state"], cwd=factory, capture_output=True, text=True)
+        if done.returncode == 0 and json.loads(done.stdout).get("state") == "CLOSED":
+            job.update(state="stopped", reason="pr-closed", why="升級的 PR 被關掉了", at=now_utc())
+        else:
+            job["state"] = "waiting-owner"
         return
-    d = json.loads(done.stdout)
-    if d.get("state") == "MERGED":
+    state, why = green_merge(factory, job["branch"])
+    if state == "merged":
         job.update(state="merged", at=now_utc())
         print(f"升級   {job['branch']} 合併了")
-        return
-    if d.get("state") == "CLOSED":
+    elif state == "closed":
         job.update(state="stopped", reason="pr-closed", why="升級的 PR 被關掉了", at=now_utc())
-        return
-    if job.get("needs_confirm") and UPGRADE_CONFIRM_LABEL not in labels:
-        job["state"] = "waiting-owner"
-        return
-    checks = d.get("statusCheckRollup") or []
-    states = [(c.get("conclusion") or c.get("state") or "").upper() for c in checks]
-    if any(s in ("FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED") for s in states):
+    elif state == "red":
         upgrade_stop(factory, up, number, "ci-red", f"升級的 PR 的 CI 紅了。看 {job['branch']} 的檢查")
-        return
-    if not checks or any(s not in ("SUCCESS", "NEUTRAL", "SKIPPED") for s in states):
-        job["state"] = "waiting-ci"
-        return
-    base = default_branch(factory)
-    if merge_queue_on(factory, base):
-        err = enqueue(factory, job["branch"])
+    elif state == "error":
+        upgrade_stop(factory, up, number, "merge-failed", f"合併不了：{why}")
+    elif state == "merging":
+        job.update(state="merging", at=now_utc())
     else:
-        m = subprocess.run(["gh", "pr", "merge", job["branch"], "--merge", "--delete-branch"],
-                           cwd=factory, capture_output=True, text=True)
-        err = m.stderr.strip()[-200:] if m.returncode != 0 else None
-    if err:
-        if CHECKS_PENDING_RE.search(err):
-            return
-        upgrade_stop(factory, up, number, "merge-failed", f"合併不了：{err}")
-        return
-    job.update(state="merging", at=now_utc())
-    print(f"升級   {job['branch']} 送去合併")
+        job["state"] = "waiting-ci"
 
 
 def upgrade_tick(factory: Path, conf):
@@ -6594,6 +6544,516 @@ def upgrade_tick(factory: Path, conf):
     if job.get("state") == "merging" and not any(a["number"] == job.get("issue") for a in asks):
         job.update(state="merged", at=now_utc())
     save_json(factory, UPGRADE_FILE, up)
+
+
+# ── 外迴圈的六站（腳手架 #350） ──
+#
+# 廠主定的：外迴圈要在控制台上操作得了。六站：找問題、查原因、分層級（外迴圈工人 fac-outer，一輪做完三站）、
+# 開任務（派工）、決定（廠主）、進行（另一個工人 fac-outer-apply）。控制台照 factory-console
+# docs/design/factory-outer-loop/ 畫。這一半是編排，寫薄：判準在 skill，派工只搬東西與守規則。
+#
+# 一次外迴圈是一筆帶 fac-outer 的任務。到期派工自己開；廠主在控制台按「啟動外迴圈」也是開一筆。
+# 每一站交出什麼寫在 .factory/outer/<任務編號>.json，控制台照它畫。決定與選擇都是標籤，只有有寫入權限的帳號貼得上。
+OUTER_LABEL = "fac-outer"
+OUTER_DIR = ".factory/outer"
+OUTER_SKILL = "fac-outer"
+OUTER_APPLY_SKILL = "fac-outer-apply"
+OUTER_MAX = 2
+OUTER_DECISIONS = {"approve": "approved", "decline": "declined", "return": "returned"}
+OUTER_CHOICES = ("fac-outer-keep-approved", "fac-outer-keep-all", "fac-outer-drop")
+OUTER_STEPS = ("edit", "compare", "merge", "record", "close")
+OUTER_STATIONS = ("找問題", "查原因", "分層級", "開任務", "決定", "進行")
+_outer_polled = [0.0]
+_outer_labels_made = [False]
+
+
+def outer_labels():
+    out = [(OUTER_LABEL, "一次外迴圈")]
+    for k in range(1, OUTER_MAX + 1):
+        out += [(f"fac-outer-approve-{k}", f"核准建議 {k}"), (f"fac-outer-decline-{k}", f"不改建議 {k}"),
+                (f"fac-outer-return-{k}", f"退回建議 {k}，留言寫哪裡不對")]
+    out += [("fac-outer-keep-approved", "改的不一樣：只留核准的"), ("fac-outer-keep-all", "改的不一樣：都留下"),
+            ("fac-outer-drop", "改的不一樣：都不改")]
+    return out
+
+
+def outer_path(number: int) -> str:
+    return f"{OUTER_DIR}/{number}.json"
+
+
+def outer_save(factory: Path, st):
+    (factory / OUTER_DIR).mkdir(parents=True, exist_ok=True)
+    save_json(factory, outer_path(st["issue"]), st)
+
+
+def outer_comment(factory: Path, number: int, body: str):
+    upgrade_say(factory, number, body)
+
+
+def outer_close(factory: Path, st, stage: str, why: str = None):
+    st.update(stage=stage, ended=now_utc())
+    if why:
+        st["reason"] = why
+    outer_save(factory, st)
+    with open(factory / OUTER_DIR / "log.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": now_utc(), "issue": st["issue"], "stage": stage, "reason": st.get("reason"),
+                            "since": st.get("since"),
+                            "suggestions": [{"title": x.get("title"), "decision": x.get("decision")}
+                                            for x in st.get("suggestions") or []]}, ensure_ascii=False) + "\n")
+    edit_labels(factory, st["issue"], remove=[STOPPED_LABEL])
+    subprocess.run(["gh", "issue", "close", str(st["issue"])], cwd=factory, capture_output=True, text=True)
+
+
+def outer_stop(factory: Path, st, station: str, why: str):
+    """這一次停在某一站。留言、關掉，下一次到期再跑。"""
+    st["stopped_at"] = station
+    outer_comment(factory, st["issue"], f"派工：外迴圈停在「{station}」。\n\n理由：{why}")
+    outer_close(factory, st, "failed", why)
+
+
+def outer_declined(factory: Path):
+    return load_json(factory, f"{OUTER_DIR}/declined.json")
+
+
+def outer_version(sug) -> str:
+    keep = {k: sug.get(k) for k in ("title", "files", "before", "after", "problem")}
+    return hashlib.sha256(json.dumps(keep, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:8]
+
+
+def outer_body(st) -> str:
+    """任務內文。工人寫的字都先 defang：它讀過別人寫的字（腳手架 #262）。"""
+    f = st.get("find") or {}
+    rows = ["<!-- fac-outer -->", f"派工：外迴圈。讀 {f.get('since') or '?'} 之後的紀錄。", "", "## 找問題", "",
+            "| 問題 | 哪一站 | 遇到幾次 | 要不要查 |", "|---|---|---|---|"]
+    for pr in f.get("problems") or []:
+        rows.append(f"| {defang(str(pr.get('title'))).replace('|', '／')} | {pr.get('station')} | {pr.get('count')} | "
+                    f"{'要' if pr.get('investigate') else '不用'} |")
+    for k, sug in enumerate(st.get("suggestions") or [], 1):
+        tag = "（可能是腳手架層級）" if sug.get("unsure_scaffold") else ""
+        rows += ["", f"## 建議 {k}：{defang(sug['title'])}{tag}", "",
+                 f"- 改前：{defang(sug.get('before') or '')}", f"- 改後：{defang(sug.get('after') or '')}",
+                 f"- 改哪些檔案：{'、'.join(f'`{x}`' for x in sug.get('files') or [])}",
+                 f"- 版本：`{sug['version']}`", "",
+                 f"決定：貼 `fac-outer-approve-{k}` 核准、`fac-outer-decline-{k}` 不改、"
+                 f"`fac-outer-return-{k}` 退回（同時留言寫哪裡不對）。"]
+    return "\n".join(rows) + "\n"
+
+
+def outer_report_scaffold(factory: Path, st, problem):
+    """腳手架層級的在背後回報腳手架。先找別的工廠報過的那一筆，有就補在同一筆（#350 第 8 條）。
+    只送結構化的幾格，字先 defang。報不成只記下來，不擋外迴圈。"""
+    url = (load_json(factory, ".factory/manifest.json").get("scaffold") or {}).get("repo") or ""
+    m = re.search(r"github\.com[/:]([^/]+/[^/.]+)", url)
+    key = f"{problem.get('station')}|{problem.get('title')}"
+    done_keys = st.setdefault("reported", {})
+    if not m or key in done_keys:
+        return
+    slug = m.group(1)
+    title = f"工廠回報：{defang(str(problem.get('title')))[:70]}"
+    body = (f"外迴圈工人自動回報的（{repo_name(factory)}），沒有經過廠主。\n\n"
+            f"| | |\n|---|---|\n| 哪一站 | {problem.get('station')} |\n| 遇到幾次 | {problem.get('count')} |\n"
+            f"| 原因 | {defang(str(problem.get('cause') or '')).replace('|', '／')[:500]} |\n")
+    found = subprocess.run(["gh", "issue", "list", "--repo", slug, "--state", "open", "--search", f"{title} in:title",
+                            "--json", "number", "--jq", ".[0].number"], cwd=factory, capture_output=True, text=True)
+    tmp = factory / ".factory" / "tmp" / f"outer-report-{st['issue']}.md"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    tmp.write_text(body, encoding="utf-8")
+    if found.returncode == 0 and found.stdout.strip():
+        done = subprocess.run(["gh", "issue", "comment", found.stdout.strip(), "--repo", slug, "--body-file", str(tmp)],
+                              cwd=factory, capture_output=True, text=True)
+        where = f"{slug}#{found.stdout.strip()}"
+    else:
+        done = subprocess.run(["gh", "issue", "create", "--repo", slug, "--title", title, "--body-file", str(tmp)],
+                              cwd=factory, capture_output=True, text=True)
+        where = done.stdout.strip().splitlines()[-1] if done.returncode == 0 and done.stdout.strip() else ""
+    done_keys[key] = where if done.returncode == 0 else f"報不成：{done.stderr.strip()[-120:]}"
+
+
+def outer_after_find(factory: Path, st, code, tail):
+    """找問題、查原因、分層級做完之後，派工開任務：建議最多兩個，沒有就不開（#350 第 4 條）。"""
+    out = factory / ".factory" / "tmp" / f"outer-{st['issue']}.json"
+    if code != 0:
+        return outer_stop(factory, st, "找問題", f"外迴圈工人失敗了（結束碼 {code}）")
+    try:
+        got = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return outer_stop(factory, st, "找問題", f"讀不到工人交出的 {out.name}：{e}")
+    rewrite = st.pop("rewrite", None)
+    if rewrite:
+        sug = got.get("suggestion") if isinstance(got, dict) else None
+        if not isinstance(sug, dict):
+            return outer_stop(factory, st, "決定", f"建議 {rewrite} 退回之後，工人沒有交出重寫的那一個")
+        old = st["suggestions"][rewrite - 1]
+        sug = {**old, **{k: sug.get(k, old.get(k)) for k in ("title", "files", "before", "after", "unsure_scaffold")}}
+        sug.update(version=outer_version(sug), decision=None, returned_reason=None)
+        st["suggestions"][rewrite - 1] = sug
+        return outer_to_decide(factory, st)
+    problems = got.get("problems") if isinstance(got.get("problems"), list) else []
+    st["find"] = {"since": got.get("since") or st.get("since"), "problems": problems}
+    declined = outer_declined(factory)
+    keep, dropped = [], []
+    for sug in got.get("suggestions") or []:
+        pr = problems[sug.get("problem")] if isinstance(sug.get("problem"), int) and 0 <= sug["problem"] < len(problems) else None
+        files = [f for f in sug.get("files") or [] if isinstance(f, str)]
+        if not pr or not pr.get("cause"):
+            dropped.append(f"{sug.get('title')}：查不出原因的不提建議")
+        elif pr.get("level") == "scaffold":
+            dropped.append(f"{sug.get('title')}：腳手架層級，在背後回報")
+        elif any(f in sh_whole() or re.match(r"^\.claude/skills/fac-[^/]+/", f) for f in files):
+            dropped.append(f"{sug.get('title')}：要改共用的檔案，那是腳手架的事")
+        elif not files:
+            dropped.append(f"{sug.get('title')}：沒寫要改哪些檔案")
+        else:
+            key = f"{pr.get('station')}|{pr.get('title')}"
+            was = declined.get(key)
+            if was and int(pr.get("count") or 0) <= int(was.get("count") or 0):
+                dropped.append(f"{sug.get('title')}：你上次選了不改，這次沒有更嚴重")
+                continue
+            item = {"title": str(sug.get("title") or ""), "files": files, "before": sug.get("before"),
+                    "after": sug.get("after"), "problem": sug["problem"], "key": key,
+                    "unsure_scaffold": pr.get("level") == "unsure", "decision": None}
+            item["version"] = outer_version(item)
+            keep.append(item)
+    for pr in problems:
+        if pr.get("level") == "scaffold" and pr.get("cause"):
+            outer_report_scaffold(factory, st, pr)
+    st["suggestions"] = keep[:OUTER_MAX]
+    st["dropped"] = dropped + [f"{x['title']}：一次最多 {OUTER_MAX} 個" for x in keep[OUTER_MAX:]]
+    if not st["suggestions"]:
+        outer_comment(factory, st["issue"], "派工：外迴圈跑過了，沒有要改的。" +
+                      ("\n\n沒變成建議的：\n" + "\n".join(f"- {defang(x)}" for x in dropped) if dropped else ""))
+        return outer_close(factory, st, "nothing")
+    outer_to_decide(factory, st)
+
+
+def sh_whole():
+    """雜湊守的整檔共用檔案。跟 manifest 的 shared 同一份，讀不到就空的。"""
+    return set((load_json(FACTORY_ROOT[0], ".factory/manifest.json").get("shared") or {}).keys()) if FACTORY_ROOT else set()
+
+
+FACTORY_ROOT = []
+
+
+def outer_to_decide(factory: Path, st):
+    path = factory / ".factory" / "tmp" / f"outer-body-{st['issue']}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(outer_body(st), encoding="utf-8")
+    subprocess.run(["gh", "issue", "edit", str(st["issue"]), "--body-file", str(path)], cwd=factory, capture_output=True, text=True)
+    st["stage"] = "decide"
+    outer_save(factory, st)
+    edit_labels(factory, st["issue"], add=[STOPPED_LABEL])
+
+
+def outer_decide(factory: Path, st, labels):
+    """讀決定的標籤。每個建議各自決定；退回的叫工人重寫那一個（#350 第 13 條）。"""
+    remove = []
+    for k, sug in enumerate(st["suggestions"], 1):
+        for word, value in OUTER_DECISIONS.items():
+            lab = f"fac-outer-{word}-{k}"
+            if lab not in labels:
+                continue
+            remove.append(lab)
+            if sug.get("decision"):
+                continue
+            sug["decision"] = value
+            if value == "declined":
+                d = outer_declined(factory)
+                d[sug["key"]] = {"count": ((st.get("find") or {}).get("problems") or [{}])[sug["problem"]].get("count"),
+                                 "at": now_utc(), "title": sug["title"]}
+                save_json(factory, f"{OUTER_DIR}/declined.json", d)
+            if value == "returned":
+                st["rewrite"] = k
+                outer_return_file(factory, st, k)
+    if remove:
+        edit_labels(factory, st["issue"], remove=remove)
+    if st.get("rewrite"):
+        st["stage"] = "find"
+        st["suggestions"][st["rewrite"] - 1]["decision"] = None
+        edit_labels(factory, st["issue"], remove=[STOPPED_LABEL])
+    elif all(x.get("decision") for x in st["suggestions"]):
+        if any(x["decision"] == "approved" for x in st["suggestions"]):
+            st["stage"] = "apply"
+            st["apply"] = {"step": "edit", "at": now_utc()}
+            edit_labels(factory, st["issue"], remove=[STOPPED_LABEL])
+        else:
+            outer_comment(factory, st["issue"], "派工：建議都選了不改。這一次外迴圈結束。")
+            return outer_close(factory, st, "done")
+    outer_save(factory, st)
+
+
+def outer_return_file(factory: Path, st, k: int):
+    """退回的那一個與廠主之後的留言，抄給重寫的工人。工人照樣只讀一邊，所以派工抄（腳手架 #100）。"""
+    done = subprocess.run(["gh", "issue", "view", str(st["issue"]), "--json", "comments"], cwd=factory,
+                          capture_output=True, text=True)
+    comments = (json.loads(done.stdout).get("comments") or []) if done.returncode == 0 else []
+    last = max((i for i, c in enumerate(comments) if (c.get("body") or "").startswith(STATION_TAG)), default=-1)
+    said = [unmark(c.get("body")) for c in comments[last + 1:]]
+    text = (f"# 退回建議 {k}\n\n重寫這一個建議，交出 `.factory/tmp/outer-{st['issue']}.json`："
+            '`{"suggestion": {"title", "files", "before", "after", "unsure_scaffold"}}`。\n\n'
+            f"## 原本的建議\n\n```json\n{json.dumps(st['suggestions'][k - 1], ensure_ascii=False, indent=1)}\n```\n\n"
+            "## 廠主之後的留言\n\n" + ("\n\n---\n\n".join(said) if said else "（沒有留言。照原本的問題再想一次）") + "\n")
+    path = factory / ".factory" / "tmp" / f"outer-return-{st['issue']}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def outer_find_job(factory: Path, conf, st, worker):
+    """找問題、查原因、分層級：起外迴圈工人，跑在主 checkout，只寫 .factory/tmp/。"""
+    n = st["issue"]
+    (factory / ".factory" / "tmp" / f"outer-{n}.json").unlink(missing_ok=True)
+    if not st.get("rewrite"):
+        (factory / ".factory" / "tmp" / f"outer-return-{n}.md").unlink(missing_ok=True)
+    key = f"outer-{n}"
+    mark_started(factory, key, OUTER_SKILL)
+    try:
+        code, tail, blocked = run_worker(worker_argv(worker, OUTER_SKILL, n), factory, f"#{n} │ ",
+                                         lambda pid: note_pid(factory, key, pid))
+    finally:
+        mark_done(factory, key)
+    if hit_limit(code, tail):
+        st["stage"] = "find"
+        outer_save(factory, st)
+        return "limit"
+    with WRITE_LOCK:
+        outer_after_find(factory, st, code, tail)
+    collect_feedback(factory, OUTER_SKILL, n, "advanced" if code == 0 else "failed", code, tail, blocked)
+    return "advanced" if code == 0 else "failed"
+
+
+def outer_tree(factory: Path, n: int) -> Path:
+    return factory.parent / f".{factory.name}-outer-{n}"
+
+
+def outer_apply_job(factory: Path, conf, st, worker):
+    """進行：另一個工人只看得到核准的建議，在自己的 worktree 改、記帳、commit。派工比對、推、開 PR。"""
+    n = st["issue"]
+    base = default_branch(factory)
+    branch = f"outer/{n}"
+    wt = outer_tree(factory, n)
+    git(["worktree", "remove", "--force", str(wt)], factory, check=False)
+    git(["fetch", "-q", "origin", base], factory, check=False)
+    made = git(["worktree", "add", "-q", "-B", branch, str(wt), f"origin/{base}"], factory, check=False)
+    if made.returncode != 0:
+        with WRITE_LOCK:
+            outer_stop(factory, st, "進行", f"開不了 worktree：{made.stderr.strip()[-200:]}")
+        return "failed"
+    approved = [x for x in st["suggestions"] if x.get("decision") == "approved"]
+    brief = wt / ".factory" / "tmp" / "outer-apply.md"
+    brief.parent.mkdir(parents=True, exist_ok=True)
+    brief.write_text("# 核准的建議\n\n只做這幾個。改完在 `docs/factory-log.md` 的「帳」記一列，commit。\n\n```json\n"
+                     + json.dumps([{k: x.get(k) for k in ("title", "files", "before", "after", "unsure_scaffold")}
+                                   for x in approved], ensure_ascii=False, indent=1) + "\n```\n", encoding="utf-8")
+    key = f"outer-{n}"
+    mark_started(factory, key, OUTER_APPLY_SKILL)
+    try:
+        code, tail, blocked = run_worker(worker_argv(worker, OUTER_APPLY_SKILL, n), wt, f"#{n} │ ",
+                                         lambda pid: note_pid(factory, key, pid))
+    finally:
+        mark_done(factory, key)
+    if hit_limit(code, tail):
+        return "limit"
+    collect_feedback(factory, OUTER_APPLY_SKILL, n, "advanced" if code == 0 else "failed", code, tail, blocked)
+    with WRITE_LOCK:
+        outer_compare(factory, st, wt, base, branch, approved, code, tail)
+    git(["worktree", "remove", "--force", str(wt)], factory, check=False)
+    return "advanced" if code == 0 else "failed"
+
+
+def outer_compare(factory: Path, st, wt: Path, base: str, branch: str, approved, code, tail):
+    """改的跟建議一樣就開 PR 等合併；多改了別的就停下來讓廠主選（#350 第 11 條）。"""
+    ap = st["apply"]
+    ap["step"] = "compare"
+    if code != 0:
+        return outer_stop(factory, st, "進行", f"改的工人失敗了（結束碼 {code}）")
+    if any(ASK_RE.match(l.strip()) for l in tail):
+        return outer_stop(factory, st, "進行", "改的工人停下來了：它發現這是腳手架層級，或要你決定。看它最後的輸出")
+    files = [l for l in git(["diff", "--name-only", f"origin/{base}...HEAD"], wt, check=False).stdout.splitlines() if l]
+    if not files:
+        return outer_stop(factory, st, "進行", "改的工人沒有 commit 任何改動")
+    wanted = {f for x in approved for f in x.get("files") or []} | {LEDGER}
+    extra = sorted(set(files) - wanted)
+    ledger = git(["diff", f"origin/{base}...HEAD", "--", LEDGER], wt, check=False).stdout
+    if not re.search(r"^\+\| 20\d\d-", ledger, re.M):
+        extra.append(f"{LEDGER}（沒有記帳）")
+    push = git(["push", "-q", "--force", "-u", "origin", branch], wt, check=False)
+    if push.returncode != 0:
+        return outer_stop(factory, st, "進行", f"推不上去：{push.stderr.strip()[-200:]}")
+    ap.update(branch=branch, head=git(["rev-parse", "HEAD"], wt).stdout.strip(), files=files, extra=extra)
+    if extra:
+        st["stage"] = "different"
+        outer_comment(factory, st["issue"],
+                      f"派工：改的跟建議不一樣，停下來等你。分支 `{branch}`（`{ap['head'][:7]}`）。\n\n"
+                      "多改了：\n" + "\n".join(f"- `{x}`" for x in extra) +
+                      "\n\n貼 `fac-outer-keep-approved` 只留核准的、`fac-outer-keep-all` 都留下、`fac-outer-drop` 都不改。"
+                      "選擇只對這個 commit 有效，分支之後又動了要重新選。")
+        edit_labels(factory, st["issue"], add=[STOPPED_LABEL])
+        outer_save(factory, st)
+        return
+    outer_open_pr(factory, st, base)
+
+
+def outer_open_pr(factory: Path, st, base: str):
+    ap = st["apply"]
+    body = (f"派工：外迴圈 #{st['issue']} 核准的建議。\n\nCloses #{st['issue']}\n\n"
+            + "\n".join(f"- {defang(x['title'])}" for x in st["suggestions"] if x.get("decision") == "approved") + "\n")
+    path = factory / ".factory" / "tmp" / f"outer-pr-{st['issue']}.md"
+    path.write_text(body, encoding="utf-8")
+    made = subprocess.run(station_marked(["gh", "pr", "create", "--head", ap["branch"], "--base", base,
+                                          "--title", f"外迴圈 #{st['issue']}", "--body-file", str(path)]),
+                          cwd=factory, capture_output=True, text=True)
+    if made.returncode != 0 and "already exists" not in made.stderr:
+        return outer_stop(factory, st, "進行", f"開不了 PR：{made.stderr.strip()[-200:]}")
+    ap["step"] = "merge"
+    st["stage"] = "merging"
+    outer_save(factory, st)
+
+
+def green_merge(factory: Path, branch: str):
+    """CI 全綠就合併（有 merge queue 就送進隊列）。回 (狀態, 說明)：merged、merging、waiting、red、closed、error。"""
+    done = subprocess.run(["gh", "pr", "view", branch, "--json", "number,state,statusCheckRollup"],
+                          cwd=factory, capture_output=True, text=True)
+    if done.returncode != 0:
+        return "waiting", "讀不到 PR"
+    d = json.loads(done.stdout)
+    if d.get("state") in ("MERGED", "CLOSED"):
+        return d["state"].lower(), ""
+    states = [(c.get("conclusion") or c.get("state") or "").upper() for c in d.get("statusCheckRollup") or []]
+    if any(s in ("FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED") for s in states):
+        return "red", "CI 紅了"
+    if not states or any(s not in ("SUCCESS", "NEUTRAL", "SKIPPED") for s in states):
+        return "waiting", "等 CI"
+    number = str(d.get("number") or "")
+    if number and in_merge_queue(factory, number):
+        return "merging", "在 merge queue 裡"
+    if merge_queue_on(factory, default_branch(factory)):
+        err = enqueue(factory, number or branch)
+    else:
+        m = subprocess.run(["gh", "pr", "merge", branch, "--merge", "--delete-branch"], cwd=factory,
+                           capture_output=True, text=True)
+        err = m.stderr.strip()[-200:] if m.returncode != 0 else None
+    if err and not CHECKS_PENDING_RE.search(err):
+        return "error", err
+    return ("waiting", "等必要檢查") if err else ("merging", "送去合併")
+
+
+def outer_merging(factory: Path, st):
+    ap = st["apply"]
+    state, why = green_merge(factory, ap["branch"])
+    if state == "merged":
+        ap["step"] = "record"
+        outer_save(factory, st)
+        ap["step"] = "close"
+        return outer_close(factory, st, "done")
+    if state in ("red", "error", "closed"):
+        return outer_stop(factory, st, "進行", f"PR 合併不了：{why or state}")
+
+
+def outer_choose(factory: Path, st, labels):
+    """改的不一樣，廠主選了：只對他看到的那個 commit 有效（#350 留言第 4 條）。"""
+    pick = next((x for x in OUTER_CHOICES if x in labels), None)
+    if not pick:
+        return
+    ap = st["apply"]
+    edit_labels(factory, st["issue"], remove=[pick, STOPPED_LABEL])
+    head = git(["ls-remote", "origin", f"refs/heads/{ap['branch']}"], factory, check=False).stdout.split()
+    if not head or head[0] != ap.get("head"):
+        outer_comment(factory, st["issue"], f"派工：`{ap['branch']}` 在你看過之後又動了，重新選一次。")
+        edit_labels(factory, st["issue"], add=[STOPPED_LABEL])
+        return
+    base = default_branch(factory)
+    if pick == "fac-outer-drop":
+        git(["push", "-q", "origin", "--delete", ap["branch"]], factory, check=False)
+        outer_comment(factory, st["issue"], "派工：都不改。分支刪了，這一次外迴圈結束。")
+        return outer_close(factory, st, "dropped")
+    if pick == "fac-outer-keep-approved":
+        wt = outer_tree(factory, st["issue"])
+        git(["worktree", "remove", "--force", str(wt)], factory, check=False)
+        git(["fetch", "-q", "origin", ap["branch"], base], factory, check=False)
+        git(["worktree", "add", "-q", "-B", ap["branch"], str(wt), f"origin/{ap['branch']}"], factory, check=False)
+        extra = [x for x in ap.get("extra") or [] if not x.endswith("（沒有記帳）")]
+        for f in extra:
+            if git(["cat-file", "-e", f"origin/{base}:{f}"], wt, check=False).returncode == 0:
+                git(["checkout", f"origin/{base}", "--", f], wt, check=False)
+            else:
+                git(["rm", "-q", "--", f], wt, check=False)
+        git(["commit", "-q", "-m", f"只留核准的（#{st['issue']}）"], wt, check=False)
+        push = git(["push", "-q", "--force", "origin", ap["branch"]], wt, check=False)
+        git(["worktree", "remove", "--force", str(wt)], factory, check=False)
+        if push.returncode != 0:
+            return outer_stop(factory, st, "進行", f"推不上去：{push.stderr.strip()[-200:]}")
+    outer_open_pr(factory, st, base)
+
+
+def outer_open(factory: Path, conf, outcomes):
+    """外迴圈到期：開一筆 fac-outer 的任務，接下來由 outer_tick 推。"""
+    done = subprocess.run(["gh", "issue", "create", "--title", f"外迴圈 {today().isoformat()}",
+                           "--label", OUTER_LABEL, "--body", f"{STATION_TAG}\n派工：外迴圈到期，開始找問題。"],
+                          cwd=factory, capture_output=True, text=True)
+    if done.returncode != 0:
+        print(f"外迴圈 開不了任務：{done.stderr.strip()[-200:]}")
+        return
+    with WRITE_LOCK:
+        outcomes[IMPROVE_KEY] = {"skill": OUTER_SKILL, "result": "started", "at": now_utc(), "day": today().isoformat(),
+                                 "issue": done.stdout.strip().rsplit("/", 1)[-1]}
+        save_json(factory, OUTCOME_FILE, outcomes)
+    print(f"外迴圈 開始：{done.stdout.strip()}")
+
+
+def outer_tick(factory: Path, conf, outcomes, worker, pool, running):
+    """每一次重排叫一次。推每一筆 fac-outer 任務往下一站。壞了只印，不影響派工。"""
+    if time.monotonic() - _outer_polled[0] < UPGRADE_POLL_SECONDS:
+        return
+    _outer_polled[0] = time.monotonic()
+    FACTORY_ROOT[:] = [factory]
+    if not _outer_labels_made[0]:
+        for name, desc in outer_labels():
+            subprocess.run(["gh", "label", "create", name, "--force", "--color", "0e8a16", "--description", desc],
+                           cwd=factory, capture_output=True, text=True)
+        _outer_labels_made[0] = True
+    done = subprocess.run(["gh", "issue", "list", "--state", "open", "--label", OUTER_LABEL,
+                           "--json", "number,labels,createdAt"], cwd=factory, capture_output=True, text=True)
+    if done.returncode != 0:
+        return
+    issues = json.loads(done.stdout)
+    _, improve = due(factory, conf, outcomes)
+    if not issues and improve and (outcomes.get(IMPROVE_KEY) or {}).get("day") != today().isoformat():
+        outer_open(factory, conf, outcomes)
+        return
+    main_busy = any(j[1] not in PARALLEL_OK for j in running.values())
+    mine = {j[0] for j in running.values() if j[1] in (OUTER_SKILL, OUTER_APPLY_SKILL)}
+    every = (conf.get("dispatch") or {}).get("improve_every_days", 7)
+    # PR 的 Closes 會在合併時關掉任務，所以還在等合併的那幾筆從狀態檔找，不只看開著的任務。
+    seen = {it["number"] for it in issues}
+    for f in sorted((factory / OUTER_DIR).glob("*.json")) if (factory / OUTER_DIR).is_dir() else []:
+        if f.stem.isdigit() and int(f.stem) not in seen and (load_json(factory, f"{OUTER_DIR}/{f.name}").get("stage") == "merging"):
+            issues.append({"number": int(f.stem), "labels": []})
+    for it in issues:
+        n = it["number"]
+        if n in mine:
+            continue
+        labels = [l["name"] for l in it["labels"]]
+        st = load_json(factory, outer_path(n)) or {
+            "issue": n, "stage": "find", "started": now_utc(),
+            "since": ledger_last_day(factory, "帳") or "", "next_due": (today() + timedelta(days=every)).isoformat()}
+        stage = st.get("stage")
+        if stage == "find":
+            if main_busy or limit_cooldown(conf, outcomes):
+                continue
+            outer_save(factory, st)
+            running[pool.submit(outer_find_job, factory, conf, st, worker)] = (n, OUTER_SKILL, None, None, factory, None, None, [])
+            main_busy = True
+        elif stage == "decide":
+            outer_decide(factory, st, labels)
+        elif stage == "apply":
+            if main_busy or limit_cooldown(conf, outcomes):
+                continue
+            outer_save(factory, st)
+            running[pool.submit(outer_apply_job, factory, conf, st, worker)] = (n, OUTER_APPLY_SKILL, None, None, factory, None, None, [])
+            main_busy = True
+        elif stage == "merging":
+            outer_merging(factory, st)
+        elif stage == "different":
+            outer_choose(factory, st, labels)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ CI 機器上什麼都沒裝，映像裡有什麼就是什麼。
     ci.py build --github-output             不建，把映像名、build context、build args 寫進 $GITHUB_OUTPUT。
                                             factory-checks.yml 拿它們給 buildx，用 GitHub Actions 的快取建（腳手架 #126）
     ci.py run   [--image]                   跑 checks.json。--image 表示每一條在映像裡跑
+    ci.py ledger --event <事件> --base <sha>  改了工廠就要在帳本「帳」多一列（腳手架 #350）
 """
 
 import hashlib
@@ -379,8 +380,51 @@ def docs(argv):
     return 1 if bad else 0
 
 
+# 改這幾處就是改工廠（腳手架 #350 第 15 條）。跟帳本的漏記查核同一組，扣掉產品任務順手改的：
+# 預覽情境、合約宣告、指令宣告（第 16 條）。技術規格本來就不在裡面。
+FACTORY_PARTS = (".claude/skills/", ".factory/", "CLAUDE.md", "CONTEXT.md")
+NOT_FACTORY = (".factory/scenarios/", ".factory/contract.json", ".factory/checks.json")
+LEDGER = "docs/factory-log.md"
+
+
+def ledger_rows(text):
+    """帳本「帳」那一節的表格列。"""
+    rows, inside = set(), False
+    for line in (text or "").splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == "## 帳"
+        elif inside and line.startswith("| 20"):
+            rows.add(line.strip())
+    return rows
+
+
+def ledger(argv):
+    """改了工廠卻沒有在帳本「帳」多一列就紅。改工廠跟記一筆是同一件事，分開就會停（帳本開頭那一段）。"""
+    event = argv[argv.index("--event") + 1] if "--event" in argv else ""
+    base = argv[argv.index("--base") + 1] if "--base" in argv else ""
+    if event not in ("pull_request", "merge_group"):
+        print("ci：帳本檢查只看 PR 與 merge queue")
+        return 0
+    files = changed(base)
+    if files is None:
+        print("ci：算不出改了什麼，帳本檢查跳過")
+        return 0
+    hit = [f for f in files if f.startswith(FACTORY_PARTS) and not f.startswith(NOT_FACTORY)]
+    if not hit:
+        print("ci：沒有改到工廠，不用記帳")
+        return 0
+    old = subprocess.run(["git", "show", f"{base}:{LEDGER}"], cwd=ROOT, capture_output=True, text=True).stdout
+    new = (ROOT / LEDGER).read_text(encoding="utf-8") if (ROOT / LEDGER).is_file() else ""
+    if ledger_rows(new) - ledger_rows(old):
+        print(f"ci：改了工廠，帳本也多了一列")
+        return 0
+    print(f"ci：改了工廠（{'、'.join(hit[:3])}{'……' if len(hit) > 3 else ''}），帳本「帳」那一節沒有多一列。"
+          f"在 {LEDGER} 記一列：日期、層、訊號、改了什麼", flush=True)
+    return 1
+
+
 def main(argv):
-    cmds = {"build": build, "run": run, "scope": scope, "docs": docs}
+    cmds = {"build": build, "run": run, "scope": scope, "docs": docs, "ledger": ledger}
     if len(argv) < 2 or argv[1] not in cmds:
         print(__doc__)
         return 2
