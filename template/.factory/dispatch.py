@@ -106,6 +106,10 @@ ALL_AUTO = {g: "auto" for g in GATE_IDS}
 UI_GATE = "stop-if-ui"
 UI_GATE_ID = "requirements"
 GATE_RANK = {"auto": 0, UI_GATE: 1, "stop": 2}
+# 單一任務一關一關設的標籤，後面接 - 與五個字母（腳手架 #382）。跟 gates.json 的 custom 同一套，控制台照那一份寫。
+CUSTOM_GATE = "fac-gate-custom"
+CUSTOM_CODES = {"s": "stop", "a": "auto", "u": UI_GATE}
+_BAD_CUSTOM = set()
 # 需求那一格是 stop-if-ui 時，派工放在規格站 worktree 的檔案。規格站看到它、又畫了方案，就設 hold（fac-spec 3.4）。
 UI_GATE_FILE = ".factory/tmp/ui-gate-{n}.md"
 # 審查那一格停過的紀錄，放 dispatch-outcome.json 的這一格。同一個 head 只留言一次。
@@ -3439,6 +3443,35 @@ def gate_presets(factory: Path):
         return {}
 
 
+def custom_gates(label: str):
+    """單一任務一關一關設的標籤（腳手架 #382）→ (看得懂嗎, 五格)。不是這種標籤回 None。
+
+    fac-gate-custom-saasa：五個字母照 GATE_IDS 的順序，s 停、a 自動、u 有畫面才停（只有需求那一格）。
+    五格寫在一張標籤裡，貼上去就是完整的，沒有「只貼了三格」這種中間狀態。
+    寫壞的五格都停：當成沒有這張標籤的話，會照預設放行，而廠主以為他設過了。"""
+    if not label.startswith(CUSTOM_GATE):
+        return None
+    code = label[len(CUSTOM_GATE):]
+    gates = {g: CUSTOM_CODES.get(c) for g, c in zip(GATE_IDS, code[1:])}
+    if code[:1] != "-" or len(code) != len(GATE_IDS) + 1 or None in gates.values() or gates_problem(gates):
+        return False, dict(ALL_STOP)
+    return True, gates
+
+
+def mode_of(presets, label: str):
+    """這張標籤是哪個模式：(名字, 五格)。不是模式的標籤回 None。自訂的也算一個模式。"""
+    if label in presets:
+        return presets[label]
+    found = custom_gates(label)
+    if found is None:
+        return None
+    good, gates = found
+    if not good and label not in _BAD_CUSTOM:
+        _BAD_CUSTOM.add(label)
+        print(f"讀不懂模式標籤 {label}，帶它的任務五格都停。要五個字母：s 停、a 自動、u 有畫面才停（只有第一個）")
+    return ("自訂" if good else f"讀不懂的自訂標籤 {label}，五格都停"), gates
+
+
 def reviewed_label(factory: Path):
     return load_json(factory, GATES_FILE).get("reviewed_label") or "fac-gate-reviewed"
 
@@ -3512,8 +3545,8 @@ def gates_for(factory: Path, conf, ap, number: int, labels):
     一筆帶兩個模式標籤，每一格照嚴的。讀不到主任務就五格都停，這一輪不放行，下一輪再看。"""
     presets = gate_presets(factory)
     at, names, seen = number, labels, set()
-    while presets:
-        hit = [presets[n] for n in names if n in presets]
+    while True:
+        hit = [m for m in (mode_of(presets, n) for n in names) if m]
         if hit:
             gates = {g: max((p[g] for _, p in hit), key=lambda v: GATE_RANK.get(v, 2)) for g in GATE_IDS}
             where = "這一筆" if at == number else f"主任務 #{at}"
@@ -3972,7 +4005,8 @@ def guard_gate_labels(factory: Path, conf, number: int, before, prefix=""):
     - 放鬆：改回去，並在任務上說。是廠主貼的就再貼一次。
     - 分不出：改回去，回說明文字，呼叫的人要把任務停下來。只改回去的話，同一次重排就照預設替廠主核准，
       留言還沒人看到。其他情況回空字串。"""
-    presets, seen = set(gate_presets(factory)), reviewed_label(factory)
+    presets, seen = gate_presets(factory), reviewed_label(factory)
+    modes = lambda names: {n for n in names if mode_of(presets, n)}
     done = subprocess.run(
         ["gh", "issue", "view", str(number), "--json", "labels", "--jq", "[.labels[].name]"],
         cwd=factory, capture_output=True, text=True,
@@ -3981,12 +4015,12 @@ def guard_gate_labels(factory: Path, conf, number: int, before, prefix=""):
         print(f"{prefix}       讀不到標籤，沒有比關卡標籤有沒有被動過")
         return ""
     now = set(json.loads(done.stdout or "[]"))
-    was = set(before) & presets
-    add, drop = was - now, (now & presets) - was
+    was = modes(before)
+    add, drop = was - now, modes(now) - was
     shift = "keep"
     if add or drop:
         # 比五格時只換模式標籤。其他標籤用現在的，舊的 autopilot 範圍可能看它們。
-        shift = gate_shift(factory, fresh_conf(factory, conf), number, sorted((now - presets) | was), sorted(now))
+        shift = gate_shift(factory, fresh_conf(factory, conf), number, sorted((now - modes(now)) | was), sorted(now))
         if shift == "keep":
             print(f"{prefix}       工人跑的時候關卡標籤變了，沒有變鬆。留著，下一次重排照它")
             add, drop = set(), set()

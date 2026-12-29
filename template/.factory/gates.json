@@ -26,6 +26,12 @@
       "gates": { "requirements": "auto", "design": "auto", "tasks": "auto", "review": "auto", "verify": "auto" }
     }
   ],
+  "custom": {
+    "label_prefix": "fac-gate-custom-",
+    "order": ["requirements", "design", "tasks", "review", "verify"],
+    "codes": { "s": "stop", "a": "auto", "u": "stop-if-ui" },
+    "note": "單一任務一關一關設（腳手架 #382）。標籤是 label_prefix 接五個字母，照 order 的順序，例如 fac-gate-custom-saasa 是停在需求與審查。u 只有第一格能用。跟模式標籤一樣一筆只帶一張、子任務沿用。寫壞的五格都停。五格剛好等於某個模式就貼那個模式的標籤，不要貼這一種。貼之前先建標籤，說明寫白話，例如「自訂：停在需求、審查」。"
+  },
   "reviewed_label": "fac-gate-reviewed",
   "reviewed_note": "審查那一格停下來時，廠主看過風險說明就在任務上貼它。派工看到它才派驗證站，派的時候撕掉。下一輪要重看。",
   "rerun_label": "fac-gate-rerun",
