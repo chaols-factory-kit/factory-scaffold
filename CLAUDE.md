@@ -131,14 +131,14 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 
 ---
 
-## 程式碼只有八支腳本
+## 程式碼只有 `scripts/` 那幾支
 
 沒有 `package.json`、沒有建置、沒有測試框架、沒有 lint。**不要編一個。**
 
 | 腳本 | 做什麼 | 怎麼驗它還活著 |
 |---|---|---|
 | `scripts/shared-hashes.py` | 算共用檔案的雜湊。建廠時寫，升級時比對 | `python3 scripts/shared-hashes.py list template` |
-| `scripts/upgrade-factory.py` | 把一座工廠的共用層升級到腳手架現在的 commit。在對話裡跑，不開任務 | `python3 scripts/upgrade-factory.py <工廠 worktree> --check` |
+| `scripts/upgrade-factory.py` | 把一座工廠的共用層升級到腳手架現在的 commit。派工或對話裡跑，不派給工人 | `python3 scripts/upgrade-factory.py <工廠 worktree> --check` |
 | `scripts/new-factory.sh` | 從範本產生一座工廠。只做第 2 站的機械部分 | `bash -n scripts/new-factory.sh` |
 | `scripts/dispatch.py` | 派工。它是派工表唯一的機器可讀副本 | `python3 scripts/dispatch.py table` |
 | `scripts/import-profile.py` | 把廠主設定檔匯入一座工廠。在對話裡跑，不開任務 | `python3 scripts/import-profile.py <設定檔> <工廠 worktree> --check` |
@@ -146,9 +146,9 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | `scripts/check-glossary.py` | 同一個名詞不准同時在兩份名詞表。CI 跑它 | `python3 scripts/check-glossary.py` |
 | `scripts/check-changes.py` | 改了範本就要有 `changes/` 的改動說明，說明的形狀要對。CI 跑它 | `python3 scripts/check-changes.py` |
 
-八支都刻意寫成**沒有相依套件**：bash、python3 標準庫、git、`gh`。
+每一支都刻意寫成**沒有相依套件**：bash、python3 標準庫、git、`gh`。
 
-`template/.claude/skills/` 底下有十五份 skill。它們是純文字，不是程式碼。
+`template/.claude/skills/` 底下是 skill。它們是純文字，不是程式碼。
 
 ### 改這些腳本的時候
 
@@ -1029,7 +1029,7 @@ factory-console 回報的三筆。
 9. **重播集存在哪、怎麼跑。** 格式與位置還沒定，而且它要等第一批任務跑完才有案例。見 `docs/factory.md` 7.2。
 10. **`run-worker.sh` 那段 prompt 夠不夠。** 它現在是一段文字叫工人載入某一份 skill。`claude` 沒有 `--skill` 旗標，所以沒有更硬的綁法。要跑過幾次才知道工人會不會載錯或漏載。
 11. **infra 工具定了，接法沒定。** span 由誰寫 2026-12-04 定了。審查站怎麼拿到 difftastic 的權限、生產錯誤怎麼對回任務編號。見 `docs/factory.md` 9.2。
-12. **工人是管理員。** 它用廠主的權杖，所以拿到 `git push` 的站都繞得過分支保護。規格站用 `push-spec.sh` 收窄了，實作站的 `Bash(git:*)` 還沒有。見 `docs/security.md` 第 8 節。
+12. **沒設 GitHub App 的工廠，工人是管理員。** 它用廠主的權杖，所以拿到 `git push` 的站都繞得過分支保護。規格站用 `push-spec.sh` 收窄了，實作站的 `Bash(git:*)` 還沒有。設了 `github_app` 就換一個身分（#261），還沒定的是要不要變成建廠必填。見 `docs/security.md` 第 8 節。
 **L1 才需要解的五題不列在這裡。** 它們在廠主不是你的時候才咬人，連同「為什麼現在不解」一起記在 `docs/security.md` 第 7 節。不要把它們當成待辦。
 
 ---
@@ -1070,7 +1070,7 @@ factory-scaffold/
   CLAUDE.md                     本檔
   .github/workflows/
     scaffold-checks.yml         ✓ 腳手架自己的 CI。跑 check-glossary.py 與 check-changes.py
-  docs/                         七份設計
+  docs/                         設計文件
   template/                     工廠範本。腳手架的產出就是它的複製品
     .gitignore                  ✓ 這台機器上的事不進版本控制
     CLAUDE.md                   ✓ 工廠的操作手冊。含 fac:shared 區
@@ -1137,13 +1137,13 @@ factory-scaffold/
 
 產品產線七站依序是：分辨、規格、實作、審查、驗證、上線、監控。入口站 2026-12-16 拿掉了（#268）。
 
-建廠產線六站依序是：定產品型態、開 repo、接合約、寫合約宣告、驗收、交付。
+建廠產線六站依序是：定產品型態、開 repo、接合約、寫三份宣告、驗收、交付。
 
-建廠產線還少兩站：**工廠升級**與**拆廠**。見 `docs/skills-layering.md` 第 6 節。
+建廠產線還有兩站在工廠建好之後才跑：**工廠升級**有了（`docs/factory.md` 5.5.8），**拆廠**還沒蓋。見 `docs/skills-layering.md` 第 6 節。
 
 **升級站不是補充，它是工廠能不能進步的那條路。** 少了它，一座工廠只能靠自己的外迴圈。見 `docs/factory-setup.md` 2.2.1。
 
-**七站加外迴圈的 skill 都寫完了，共十五份。** 外迴圈的兩份（`fac-outer`、`fac-outer-apply`）是 2026-12-29 加的，派工起它們（#350）。 蓋的順序是驗證 → 分辨 → 其餘十一份。
+**七站加外迴圈的 skill 都寫完了。** 外迴圈的 `fac-outer`、`fac-outer-apply` 是 2026-12-29 加的，派工起它們（#350）。
 
 驗證站同時是建廠產線的必要條件：驗收任務走到驗證那一步就是在跑它，它跑不出證據，驗收任務就走不完。所以它不是「七站裡先蓋哪一站」的偏好。
 
