@@ -1,0 +1,10 @@
+{
+  "title": "設定裡拿掉沒有在用的語意 diff 工具",
+  "stations": [
+    "審查站"
+  ],
+  "before": "設定寫著用 difftastic，但沒有裝，也沒有一站用它",
+  "after": "拿掉那一格。審查站照舊讀派工產的 diff，既有工廠的設定留著也沒有影響",
+  "gates": "same",
+  "issues": []
+}

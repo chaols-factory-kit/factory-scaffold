@@ -20,6 +20,7 @@ assistant 事件帶的 usage 是那次呼叫開始時的。給了，串流多送
 """
 
 import json
+import re
 import sys
 import time
 
@@ -27,10 +28,35 @@ MAX = 160
 # 每個指令的輸出留最後幾個字（腳手架 #323）。
 TAIL_CHARS = 2048
 
+# 權杖不留在畫面、派工的 log 與紀錄檔。工人的指令與輸出可能帶著它，而這兩份會一直留在這台機器上，
+# 控制台也讀得到。只遮長得像憑證的，寧可多遮。
+MASK = "[已遮]"
+SECRETS = (
+    (re.compile(r"\b((?:GH_TOKEN|GITHUB_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY)=)[^\s\"']+"), r"\1" + MASK),
+    (re.compile(r"(Authorization:[ \t]*(?:(?:Bearer|token|Basic)[ \t]+)?)[^\s\"']+", re.I), r"\1" + MASK),
+    (re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}"), MASK),
+    (re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"), MASK),
+    (re.compile(r"\b(Bearer[ \t]+)[A-Za-z0-9._~+/=-]{20,}"), r"\1" + MASK),
+)
+
+
+def mask(v):
+    """字串裡的憑證遮掉。dict 與 list 往裡面走，其他型別原樣。"""
+    if isinstance(v, str):
+        for pat, to in SECRETS:
+            v = pat.sub(to, v)
+        return v
+    if isinstance(v, dict):
+        return {k: mask(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [mask(x) for x in v]
+    return v
+
 
 def short(v):
     s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
-    s = " ".join(s.split())
+    # 先遮再截，截斷點才不會落在權杖中間。
+    s = " ".join(mask(s).split())
     return s if len(s) <= MAX else s[: MAX - 1] + "…"
 
 
@@ -48,7 +74,7 @@ def describe(name, inp):
 
 
 def say(line):
-    print(f"{time.strftime('%H:%M:%S')}  {line}", flush=True)
+    print(mask(f"{time.strftime('%H:%M:%S')}  {line}"), flush=True)
 
 
 def main():
@@ -60,7 +86,7 @@ def main():
 
     def keep(event):
         if out:
-            out.write(json.dumps(event, ensure_ascii=False) + "\n")
+            out.write(json.dumps(mask(event), ensure_ascii=False) + "\n")
             out.flush()
 
     # 一次模型呼叫一行 turn。同一個 message.id 的事件只留最後一個 usage，
@@ -168,7 +194,7 @@ def main():
                     say(f"  {'被擋' if denied else '失敗'}：{short(text)}")
                 # 指令的輸出留最後 2 KB（腳手架 #323 第 16 條）。程式記，不花 token；控制台查證時照它連回去。
                 # 只留在 .factory/runs/ 的原料，不進 span：trace.py 不讀這一格。
-                tail = text[-TAIL_CHARS:] if names.get(block.get("tool_use_id")) == "Bash" else None
+                tail = mask(text)[-TAIL_CHARS:] if names.get(block.get("tool_use_id")) == "Bash" else None
                 keep({"type": "tool_result", "t": time.time(), "id": block.get("tool_use_id"),
                       "name": names.get(block.get("tool_use_id")),
                       "is_error": bool(block.get("is_error")), "denied": denied,
@@ -185,12 +211,12 @@ def main():
                   "is_error": ev.get("is_error"), "num_turns": ev.get("num_turns"),
                   "duration_ms": ev.get("duration_ms"), "usage": usage,
                   "total_cost_usd": ev.get("total_cost_usd"), "result": ev.get("result")})
-            print("\n" + (ev.get("result") or ""), flush=True)
+            print("\n" + mask(ev.get("result") or ""), flush=True)
 
     flush_turn()
 
     for b in blocked:
-        print(f"fac-blocked: {b}", flush=True)
+        print(mask(f"fac-blocked: {b}"), flush=True)
 
     sys.exit(1 if failed else 0)
 

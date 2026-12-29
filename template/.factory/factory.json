@@ -107,12 +107,6 @@
     "note": "動作紀錄。格式定死：一筆任務一個 trace，一站一輪一個 span，帶任務編號與 commit。run-worker.sh 在工人結束之後叫共用的 .factory/trace.py 寫。backend 可以換成外部後端，預設 files 不用開帳號：寫在這台機器的 path，不進版本控制。外部後端的接法還沒定"
   },
 
-  "diff": {
-    "tool": "difftastic",
-    "version_check": "difft --version",
-    "note": "語意 diff。審查站與外迴圈用。工廠基礎設施，不進產品的依賴清單。"
-  },
-
   "improve": {
     "optimizer": "none",
     "note": "skill 自動最佳化。預設不開。開了也只產候選：一次最多兩條提案、廠主點頭、改前改後各跑一次重播集，規則都不變。"
