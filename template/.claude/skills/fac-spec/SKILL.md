@@ -405,9 +405,9 @@ specs/<feature>/
 
 **寫之前先查。** design 或驗證寫到「在預覽重現」「在初始資料造一筆」「錄到某個狀態」的時候，一個情境一個情境查它現在造不造得出來：
 
-1. 讀 `.factory/contract.json` 的 `preview.scenarios`。有那一條，照它的 `how` 寫。
+1. 讀情境清單：`.factory/contract.json` 的 `preview.scenarios`，加上 `.factory/scenarios/` 底下每一個 `.json`（沒有那個資料夾就只看前者）。有那一條，照它的 `how` 寫。
 2. 沒有，就讀預覽造情境的機制本身：初始資料、預覽專用的程式，以及畫面那個狀態實際是從哪裡讀出來的。**確定改那一份資料，畫面真的會變成那個狀態。** 只看資料的檔名不算查過。
-3. `tasks.md` 的每一行 `- 驗證站證據：` 寫明用哪一個情境：`preview.scenarios` 的 `name`，或下面新增的那一條。驗證站就不用自己挑。
+3. `tasks.md` 的每一行 `- 驗證站證據：` 寫明用哪一個情境：情境清單的 `name`，或下面新增的那一條。驗證站就不用自己挑。
 
 | 查到 | 怎麼寫 |
 |---|---|
@@ -418,9 +418,11 @@ specs/<feature>/
 
 不查就寫的話，錯一路傳下去：實作站照著改資料，畫面不變，跑了好幾輪才確定做不到，停下來等廠主；驗證站找不到情境，自己挑一筆不對的錄（腳手架 #315）。
 
-**造得出的新情境要登記。** design 讓預覽多一個造情境的方法 —— 例如網址加一個參數就讓某一類讀取失敗 —— 同一筆子任務就要把它登記進 `.factory/contract.json` 的 `preview.scenarios`：`name`、`how`、`from`。見腳手架的 `docs/product-contract.md` 7.5。
+**造得出的新情境要登記。** design 讓預覽多一個造情境的方法 —— 例如網址加一個參數就讓某一類讀取失敗 —— 同一筆子任務就要登記它：寫進 `.factory/scenarios/<那筆子任務的編號>.json`，內容是一個清單，每一條有 `name`、`how`、`from`，工廠自己多加的欄位照加。見腳手架的 `docs/product-contract.md` 7.5。
 
-那一個 Boundary 的第 5 節要列出 `contract.json`，任務內文要寫明「改 `contract.json` 的 `preview.scenarios`」。實作站只在任務寫明時改那一份。
+**不要加進 `contract.json` 的 `preview.scenarios`。** 那是舊的寫法，照舊讀得到。每一筆都在同一個清單的尾端加，同時做的任務一定互相衝突（腳手架 #370）。只有要改已經在那裡的那一條才動它。`name` 不可以跟任何一條重複，CI 會擋。
+
+那一個 Boundary 的第 5 節要列出 `.factory/scenarios/`，任務內文要寫明「新情境寫進 `.factory/scenarios/<這一筆的編號>.json`」。子任務的編號開了才有，design 裡寫「這一筆的編號」就好。實作站只在任務寫明時改 `.factory/` 底下的檔案。
 
 不登記的話，方法只活在這一份 `design.md` 裡。下一筆修 bug 的驗證站讀不到，會判「預覽操作不到」，只錄到沒壞的那條路（腳手架 #111）。
 

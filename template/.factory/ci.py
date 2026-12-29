@@ -5,6 +5,7 @@
 怎麼擋由工廠宣告：.factory/checks.json。所以換技術棧不用改這一份。
 
 跑之前先查 contract.json 的 allowance 形狀：每一條三個欄位，kind 對得上產品型態。
+也查 .factory/scenarios/：每一條有 name、how、from，name 不重複。
 形狀不對的容許清單驗證站不認，逐像素比對會紅，看起來像初始資料沒重置乾淨（腳手架 #83）。
 
 它跑 checks.json 的三樣，依序：
@@ -51,6 +52,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHECKS = ROOT / ".factory" / "checks.json"
 FACTORY = ROOT / ".factory" / "factory.json"
 CONTRACT = ROOT / ".factory" / "contract.json"
+SCENARIOS = ROOT / ".factory" / "scenarios"
 MANIFEST = ROOT / ".factory" / "manifest.json"
 # 有畫面的三種跳過畫面上的區域，沒有畫面的兩種跳過回應裡的欄位。腳手架 docs/product-contract.md 7.4。
 ALLOWANCE_KIND = {"web": "selector", "pwa": "selector", "native": "selector",
@@ -214,12 +216,57 @@ def allowance_gaps():
     return gaps
 
 
+def scenario_gaps():
+    """.factory/scenarios/ 一筆任務一個檔案（腳手架 #370）。每一條要有 name、how、from，name 不重複。
+
+    contract.json 的 preview.scenarios 是舊的寫法，只拿它的 name 來比，不查它的形狀。"""
+    if not SCENARIOS.is_dir():
+        return []
+    seen = {}
+    if CONTRACT.exists():
+        preview = json.loads(CONTRACT.read_text(encoding="utf-8")).get("preview")
+        old = preview.get("scenarios") if isinstance(preview, dict) else None
+        for item in old if isinstance(old, list) else []:
+            if isinstance(item, dict) and isinstance(item.get("name"), str):
+                seen[item["name"].strip()] = "contract.json"
+    gaps = []
+    for path in sorted(SCENARIOS.glob("*.json")):
+        try:
+            items = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as e:
+            gaps.append(f"{path.name} 不是合法的 JSON（{e}）")
+            continue
+        if not isinstance(items, list) or not items:
+            gaps.append(f"{path.name} 要是一個不空的清單")
+            continue
+        for i, item in enumerate(items):
+            name = f"{path.name}[{i}]"
+            if not isinstance(item, dict):
+                gaps.append(f"{name} 要是一個物件")
+                continue
+            for key in ("name", "how", "from"):
+                v = item.get(key)
+                if not isinstance(v, str) or not v.strip():
+                    gaps.append(f"{name}.{key} 是空的")
+            label = item.get("name")
+            if isinstance(label, str) and label.strip():
+                label = label.strip()
+                if label in seen:
+                    gaps.append(f"{name} 的 name「{label}」跟 {seen[label]} 的重複")
+                else:
+                    seen[label] = path.name
+    return gaps
+
+
 def run(argv):
     in_image = "--image" in argv
     image = container_conf()[0] if in_image else None
     shape = allowance_gaps()
     if shape:
         die("contract.json 的容許清單形狀不對：" + "；".join(shape))
+    scenarios = scenario_gaps()
+    if scenarios:
+        die(".factory/scenarios/ 的情境不對：" + "；".join(scenarios))
     plan, gaps = steps()
     if gaps:
         die("宣告沒填完，不准綠：" + "、".join(gaps))

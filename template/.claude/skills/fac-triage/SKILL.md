@@ -234,7 +234,7 @@ description: 分辨站。讀一筆新任務，判斷它是什麼、該不該做�
 5. 改動集中在一個地方，而且你想像得出 diff 的形狀。
 6. 不需要廠主做任何產品決定。
 
-**第 6 條包含工廠自己的零件。** 任務要改 `.factory/` 底下 `contract.json`、`checks.json` 以外、這座工廠自己的零件 —— `factory.json`、`run-worker.sh`、`worker/` 底下 —— 第 6 條不成立，見 3.4.2。
+**第 6 條包含工廠自己的零件。** 任務要改 `.factory/` 底下 `contract.json`、`checks.json`、`scenarios/` 以外、這座工廠自己的零件 —— `factory.json`、`run-worker.sh`、`worker/` 底下 —— 第 6 條不成立，見 3.4.2。
 
 **第 6 條也包含工作流程檔。** 任務要新增或修改 `.github/workflows/` 底下的檔案，第 6 條不成立：工人推不了它，要廠主放（腳手架 #270）。整筆只有工作流程檔的，不用寫規格，照 3.4.2 最後一段問。其他的判複雜，規格站會把它單獨拆成一筆子任務（`fac-spec` 5.3）。
 

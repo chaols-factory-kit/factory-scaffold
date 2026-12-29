@@ -46,7 +46,7 @@ description: 實作站。在隔離的 worktree 裡寫 code，開一個 PR，在�
 | 開 PR | 改 `.claude/skills/fac-*` |
 | 在 `tasks.md` 勾掉做完的 | 改 `SPEC.md` 的不變量 |
 | 寫 `_偏離原計畫_` | 改 `.factory/` 底下其他東西 |
-| 任務寫明時，改 `.factory/contract.json` 與 `.factory/checks.json` | 新增或修改 `.github/workflows/` |
+| 任務寫明時，改 `.factory/contract.json`、`.factory/checks.json` 與 `.factory/scenarios/` | 新增或修改 `.github/workflows/` |
 | 任務寫明而且廠主確認過時，改這座工廠自己的其他零件 | |
 
 `.factory/` 底下分兩種，處理方式不一樣。
@@ -54,11 +54,13 @@ description: 實作站。在隔離的 worktree 裡寫 code，開一個 PR，在�
 | | 是哪些 | 你能不能改 |
 |---|---|---|
 | 共用的零件 | `manifest.json` 的雜湊守的那些：`dispatch.py`、`tools.json`、`security.md`、`push-spec.sh` 這類 | **不能。** 改了升級會停下來。要改走外迴圈，對腳手架送 PR |
-| 這座工廠自己的零件 | 雜湊不守的那些：`contract.json`、`checks.json`、`factory.json`、`run-worker.sh`、`worker/` 底下 | 任務寫明就能改。前兩份以外的，**還要廠主確認過** |
+| 這座工廠自己的零件 | 雜湊不守的那些：`contract.json`、`checks.json`、`scenarios/` 底下、`factory.json`、`run-worker.sh`、`worker/` 底下 | 任務寫明就能改。前三樣以外的，**還要廠主確認過** |
 
 **`.github/workflows/` 你推不了。** 你的權杖沒有 `workflow` 權限，GitHub 會拒絕整次推送。任務要你改它的話，動手之前就照 3.1.2 停下來，寫出要哪一支、什麼時候跑、做哪幾步，請廠主放。不要做完才發現推不上去，也不要把它改放別的路徑繞過去（腳手架 #270）。
 
 `contract.json` 與 `checks.json` 綁產品的形狀與產品技術的指令，換技術棧、第一個產品都要改 —— 那是一筆任務，走這條線。
+
+**新的預覽情境寫進 `.factory/scenarios/<這一筆的任務編號>.json`**，不加進 `contract.json`。任務內文寫「改 `contract.json` 的 `preview.scenarios`」而意思是新增一條的，也寫到這裡：同時做的任務都在同一個清單尾端加，一定互相衝突（腳手架 #370）。內容是一個清單，每一條 `name`、`how`、`from`，`name` 不跟既有的重複。改既有的那一條，就改它現在在的地方。這座工廠的檢查還只讀 `contract.json` 的話，在 PR 說明寫出來，不要因此寫回去。
 
 其他自己的零件決定工人怎麼被起、能做什麼、怎麼記。改它等於替往後的工人改權限。所以它不是禁區，但要廠主**知道嚴重性之後確認過**：分辨站在路線說明寫「廠主確認改工廠零件：」，下面接著廠主原話的引用（舊的寫法原話在同一行，一樣算），或規格裡有同樣的寫法。有它就照任務一路做完；沒有就照 3.1.2 停下來，問題寫出要改哪一支、改了會影響什麼（腳手架 #95）。
 
@@ -148,7 +150,7 @@ gh issue edit <編號> --remove-label fac-ready --add-label fac-in-pr
 照這個順序：
 
 1. `.factory/preview.sh up`，再 `.factory/preview.sh reset`。**起預覽只用它**，不要自己拼環境變數與啟動指令，那會被擋。
-2. 操作腳本寫在 `.factory/tmp/<名字>.spec.cjs`，用 `playwright test` 跑。有驗證站的腳本就複製過來改，不要從頭寫。設定檔、引用方式與指令照 `fac-verify` 3.7，只有 `--output` 換成 `.factory/tmp/playwright-out`。要什麼情境看 `.factory/contract.json` 的 `preview.scenarios`。
+2. 操作腳本寫在 `.factory/tmp/<名字>.spec.cjs`，用 `playwright test` 跑。有驗證站的腳本就複製過來改，不要從頭寫。設定檔、引用方式與指令照 `fac-verify` 3.7，只有 `--output` 換成 `.factory/tmp/playwright-out`。要什麼情境看 `.factory/contract.json` 的 `preview.scenarios` 與 `.factory/scenarios/` 底下每一個 `.json`。
 3. 看到跟退回的理由一樣的畫面，才開始找原因。主控台的錯誤與請求的回應，在腳本裡印出來看。
 4. 補一條測試：修之前紅，修之後綠。
 5. 改完 `.factory/preview.sh down` 再 `up`，跑同一支腳本，確認走到該有的畫面。
@@ -450,7 +452,7 @@ _偏離原計畫：<發生什麼、改成怎麼做>_
 
 1. **只做任務寫明的事。** 「不包含」那一節是禁區，不是建議。
 2. **不要合併自己的 PR。** 審查與驗證是兩個關卡，那是廠主的。
-3. **不改 `fac-*` 與 `.factory/` 的共用零件。** 工廠自己的零件任務寫明才改，`contract.json`、`checks.json` 以外的還要廠主確認過。見第 1 節。
+3. **不改 `fac-*` 與 `.factory/` 的共用零件。** 工廠自己的零件任務寫明才改，`contract.json`、`checks.json`、`scenarios/` 以外的還要廠主確認過。見第 1 節。
 4. **不改 `SPEC.md` 的不變量。** 要改另開任務。
 5. **先寫測試，而且每一條要先紅過。** 沒紅過的當成還沒寫。
 6. **五條架構規則一條都不能破。** 做不到就停下來回報。
