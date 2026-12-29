@@ -116,7 +116,7 @@ REVIEW_REDO_KEY = "review_redo"
 RERUN_KEY = "verify_rerun"
 # 重跑之前，第一次的證據搬到 pr-<編號>/<commit 前七碼>-first/。同一個 commit 重跑會蓋掉原本那一份（#263）。
 FIRST_RUN_SUFFIX = "-first"
-# 重派的那一次，派工在驗證站的 worktree 放這個檔案，告訴它第一次的差異圖在哪（fac-verify 7.1.1）。
+# 重派的那一次，派工在驗證站的 worktree 放這個檔案，告訴它第一次的差異圖在哪（fac-verify 7.2.1）。
 RERUN_FILE = ".factory/tmp/rerun-{n}.md"
 # 驗證站要不要多拍寬度。派工看 PR 的 diff 決定，不靠工人判斷（腳手架 #303）。
 WIDTHS_FILE = ".factory/tmp/widths-{n}.md"
@@ -169,7 +169,7 @@ NO_SCREEN_RE = re.compile(r"^整筆沒有可操作的畫面：是\s*$", re.M)
 # 規格站在子任務內文寫的那一行（fac-spec 5.3 第三關）。驗證站說沒有畫面之外，規格也要這樣說（腳手架 #338）。
 # 容許前面有清單符號或粗體，「驗證」與「沒有可操作的畫面」之間只准有冒號與空白。
 SPEC_NO_SCREEN_RE = re.compile(r"^[\s>*_-]*驗證[：:][\s*_]*沒有可操作的畫面", re.M)
-# 驗證站兩次比對不一致時單獨寫這一行（fac-verify 7.1，腳手架 #240）。有它，看證據那一格不分模式一律停。
+# 驗證站兩次比對不一致時單獨寫這一行（fac-verify 7.2，腳手架 #240）。有它，看證據那一格不分模式一律停。
 MISMATCH_RE = re.compile(r"^兩次比對不一致：是\s*$", re.M)
 # 替實作站推、開 PR，GitHub 暫時出錯時隔幾秒再試。factory-console #763 連試三次都失敗，隔一段時間就成功。
 RESCUE_WAITS = (10, 60, 180)
@@ -3680,7 +3680,7 @@ def write_rerun_note(cwd: Path, outcomes, number: int, head: str):
         "照平常完整跑一次：起預覽、重置初始資料、比兩次。**不加容許清單、不放寬比例。**\n\n"
         "證據留言多寫一行，一個字都不要改，路徑照抄：\n\n"
         f"`第一次驗證不一致：{first or '（派工沒找到第一次的證據目錄）'}`\n\n"
-        "這一次一致，就不寫 `兩次比對不一致：是`；還是不一致就照寫。見 fac-verify 7.1.1。\n",
+        "這一次一致，就不寫 `兩次比對不一致：是`；還是不一致就照寫。見 fac-verify 7.2.1。\n",
         encoding="utf-8")
 
 
@@ -4195,20 +4195,38 @@ def verify_broken(factory: Path, outcomes, number: int, label: str, checked: str
     return send_to_implement(factory, outcomes, held, number, head, reason, body, label)
 
 
+_FAILED_SOURCES = []
+
+
+def failed_sources() -> str:
+    """上一次 failed_lines 抓的那幾行出自哪裡：job 網址與步驟（腳手架 #323 第 14 條）。
+    工人與控制台照著連回去，不重抄數字、不自己讀整份 log。"""
+    if not _FAILED_SOURCES:
+        return ""
+    return "出處：" + "；".join(f"{u}" + (f" 步驟「{st}」" if st else "") for u, st in _FAILED_SOURCES) + "\n\n"
+
+
 def failed_lines(factory: Path, checks):
-    """紅掉的 CI 印了什麼。從 detailsUrl 認出 run，讀 --log-failed，挑 error 那幾行。讀不到回空清單。"""
-    runs = []
+    """紅掉的 CI 印了什麼。從 detailsUrl 認出 run，讀 --log-failed，挑 error 那幾行。讀不到回空清單。
+    出處記在 _FAILED_SOURCES，由 failed_sources() 寫進留言。"""
+    runs, urls = [], {}
+    _FAILED_SOURCES.clear()
     for c in checks:
         m = RUN_URL_RE.search(c.get("detailsUrl") or "")
         if m and (c.get("conclusion") or "").upper() in CI_RED and m.group(1) not in runs:
             runs.append(m.group(1))
+            urls[m.group(1)] = c.get("detailsUrl")
     lines = []
     for run in runs[:2]:
         done = subprocess.run(["gh", "run", "view", run, "--log-failed"],
                               cwd=factory, capture_output=True, text=True)
         if done.returncode != 0:
             continue
-        # 每一行是「job<TAB>step<TAB>時間 內容」。只留內容。
+        # 每一行是「job<TAB>step<TAB>時間 內容」。只留內容；有錯的那幾行出自哪一步記下來。
+        raw = [l.split("\t") for l in done.stdout.splitlines()]
+        steps = list(dict.fromkeys(p[1] for p in raw if len(p) >= 3 and ERROR_LINE_RE.search(p[-1])))
+        for st in steps[:2] or [""]:
+            _FAILED_SOURCES.append((urls[run], st))
         got = [LOG_TIME_RE.sub("", l.split("\t")[-1]).rstrip() for l in done.stdout.splitlines()]
         got = [l for l in got if l.strip()]
         # 同一個錯誤常印好幾次（重試、多個 step）。一樣的只留一行。
@@ -4241,7 +4259,7 @@ def autopilot_ci_red(factory: Path, outcomes, held, number: int, d, bad, auto: b
     body = (f"## {who}退回實作：PR #{pr} 的 CI 紅了\n\n"
             f"紅的：{'、'.join(bad)}。head 是 `{head[:7]}`。"
             f"{why}\n\n"
-            f"失敗的那幾行：\n\n{log}\n\n"
+            f"失敗的那幾行：\n\n{log}\n\n{failed_sources()}"
             "實作站：在同一個 PR 分支上修到 CI 綠，推上去，撕掉 `fac-ready`、換回 `fac-in-pr`。"
             "**範圍只有讓 CI 綠**：多半是 base 上別的改動讓這一筆的型別或測試資料過時。不加別的。"
             "**不要刪測試或放寬檢查讓它綠** —— 審查站會列出來，autopilot 也就不會替你合併。\n\n"
@@ -4656,7 +4674,7 @@ def queue_red(factory: Path, outcomes, held, number: int, d, run, who: str = "au
     body = (f"## {who}退回實作：PR #{pr} 在 merge queue 上的 CI 紅了\n\n"
             f"PR 自己的 CI 是綠的，跟現在的 `{base}` 合起來才紅。head 是 `{head[:7]}`。"
             f"**PR 的 checks 看不到原因**，紅的是這一次：{url}\n\n"
-            f"失敗的那幾行：\n\n{log}\n\n"
+            f"失敗的那幾行：\n\n{log}\n\n{failed_sources()}"
             f"實作站：先把 `{base}` 合進這個 PR 分支。**git 不報衝突不代表沒事** —— 兩邊加在不同行，合得起來而型別或測試不過。"
             "合完跑 `checks.json` 的指令，重現上面那幾行，修到綠，推上去，撕掉 `fac-ready`、換回 `fac-in-pr`。"
             f"`{base}` 上已經有的東西優先：同一個值有兩個名字，就改用先合併的那一個。"
@@ -6507,6 +6525,11 @@ def upgrade_tick(factory: Path, conf):
         for name, desc in ((UPGRADE_LABEL, "升級腳手架。標題寫版本"), (UPGRADE_SKIP_LABEL, "略過這一版腳手架"),
                            (UPGRADE_CONFIRM_LABEL, "看過升級會讓關卡變鬆，確認要升")):
             subprocess.run(["gh", "label", "create", name, "--force", "--color", "5319e7", "--description", desc],
+                           cwd=factory, capture_output=True, text=True)
+        # 模式的標籤也在這裡補：gates.json 加了新的模式（腳手架 #316），舊工廠的 repo 沒有那幾個標籤，
+        # 廠主貼不上。已經有的不動（不給 --force），廠主改過的顏色留著。
+        for label, (name, _) in gate_presets(factory).items():
+            subprocess.run(["gh", "label", "create", label, "--color", "1d76db", "--description", f"關卡模式：{name}"],
                            cwd=factory, capture_output=True, text=True)
         _upgrade_labels_made[0] = True
     up = load_json(factory, UPGRADE_FILE)
