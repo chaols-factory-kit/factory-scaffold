@@ -24,6 +24,8 @@ import sys
 import time
 
 MAX = 160
+# 每個指令的輸出留最後幾個字（腳手架 #323）。
+TAIL_CHARS = 2048
 
 
 def short(v):
@@ -164,10 +166,13 @@ def main():
                     blocked.append(calls.get(block.get("tool_use_id"), "?"))
                 if block.get("is_error"):
                     say(f"  {'被擋' if denied else '失敗'}：{short(text)}")
+                # 指令的輸出留最後 2 KB（腳手架 #323 第 16 條）。程式記，不花 token；控制台查證時照它連回去。
+                # 只留在 .factory/runs/ 的原料，不進 span：trace.py 不讀這一格。
+                tail = text[-TAIL_CHARS:] if names.get(block.get("tool_use_id")) == "Bash" else None
                 keep({"type": "tool_result", "t": time.time(), "id": block.get("tool_use_id"),
                       "name": names.get(block.get("tool_use_id")),
                       "is_error": bool(block.get("is_error")), "denied": denied,
-                      "size": size_of(content)})
+                      "size": size_of(content), **({"tail": tail} if tail else {})})
 
         elif kind == "result":
             failed = bool(ev.get("is_error")) or ev.get("subtype") != "success"
