@@ -760,7 +760,7 @@ L1 的廠主讀不了 diff。所以對 L1 來說，右下那一格**不能用關
 | `fac-sev-important` | 難撤銷 | 小範圍 |
 | `fac-sev-major` | 難撤銷 | 大範圍 |
 
-關卡標籤九個，也不是狀態。七個是模式，蓋過這座工廠的預設：`fac-gate-engineer`、`fac-gate-pm`、`fac-gate-general`、`fac-gate-autopilot`，與「某一關以上都停」的 `fac-gate-upto-requirements`、`fac-gate-upto-review`、`fac-gate-upto-design`（腳手架 #316）。`fac-gate-reviewed` 是廠主看過風險說明，`fac-gate-rerun` 是廠主要派工再派同一站一次（腳手架 #326），兩個都是派工用掉就撕。**只有廠主貼，工人不貼。** 見 5.5.7。
+關卡標籤六個，也不是狀態。四個是模式，蓋過這座工廠的預設：`fac-gate-engineer`、`fac-gate-pm`、`fac-gate-general`、`fac-gate-autopilot`。`fac-gate-reviewed` 是廠主看過風險說明，`fac-gate-rerun` 是廠主要派工再派同一站一次（腳手架 #326），兩個都是派工用掉就撕。**只有廠主貼，工人不貼。** 見 5.5.7。
 
 升級標籤三個，也不是狀態：`fac-upgrade` 是升級、`fac-upgrade-skip` 是略過、`fac-upgrade-confirm` 是看過關卡會變鬆、確認要升。貼的任務是升級的請求，不是產品產線的任務，派工不派站給它。見 5.5.8（腳手架 #351）。
 
@@ -1647,18 +1647,6 @@ flowchart TD
 | `tasks` 拆任務 | 停 | 自動 | 自動 | 自動 |
 | `review` 看風險說明 | 停 | 自動 | 自動 | 自動 |
 | `verify` 看證據後合併 | 停 | 停 | 停 | 自動 |
-
-另外三個是「某一關以上都停」（腳手架 #316）。廠主定的順位由高到低：需求、驗證、審查、技術設計、拆任務，越靠近程式碼的越低。對話裡開任務時建議一條線，貼對應的標籤（`fac-intake` 2.2.2）：
-
-| 格 | 需求以上 | 審查以上 | 技術設計以上 |
-|---|---|---|---|
-| `requirements` | 停 | 停 | 停 |
-| `verify` | 自動 | 停 | 停 |
-| `review` | 自動 | 停 | 停 |
-| `design` | 自動 | 自動 | 停 |
-| `tasks` | 自動 | 自動 | 自動 |
-
-「驗證以上」就是 PM，「全停」就是工程師，「都不停」就是 autopilot。
 
 **模式只是預先填好的五格。** 機器可讀的那一份是 `.factory/gates.json`，共用的，派工與控制台都讀它。工廠選了什麼寫在 `factory.json` 的 `dispatch.gates`，寫的是五格，不是模式的名字。
 
