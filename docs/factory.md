@@ -760,7 +760,7 @@ L1 的廠主讀不了 diff。所以對 L1 來說，右下那一格**不能用關
 | `fac-sev-important` | 難撤銷 | 小範圍 |
 | `fac-sev-major` | 難撤銷 | 大範圍 |
 
-關卡標籤六個，也不是狀態。四個是模式，蓋過這座工廠的預設：`fac-gate-engineer`、`fac-gate-pm`、`fac-gate-general`、`fac-gate-autopilot`。`fac-gate-reviewed` 是廠主看過風險說明，`fac-gate-rerun` 是廠主要派工再派同一站一次（腳手架 #326），兩個都是派工用掉就撕。**只有廠主貼，工人不貼。** 見 5.5.7。
+關卡標籤也不是狀態。四個是模式，蓋過這座工廠的預設：`fac-gate-engineer`、`fac-gate-pm`、`fac-gate-general`、`fac-gate-autopilot`。一格一格設的是 `fac-gate-<格>-<值>`，見 5.5.7（腳手架 #382）。`fac-gate-reviewed` 是廠主看過風險說明，`fac-gate-rerun` 是廠主要派工再派同一站一次（腳手架 #326），兩個都是派工用掉就撕。**只有廠主貼，工人不貼。** 見 5.5.7。
 
 升級標籤三個，也不是狀態：`fac-upgrade` 是升級、`fac-upgrade-skip` 是略過、`fac-upgrade-confirm` 是看過關卡會變鬆、確認要升。貼的任務是升級的請求，不是產品產線的任務，派工不派站給它。見 5.5.8（腳手架 #351）。
 
@@ -1648,6 +1648,15 @@ flowchart TD
 | `review` 看風險說明 | 停 | 自動 | 自動 | 自動 |
 | `verify` 看證據後合併 | 停 | 停 | 停 | 自動 |
 
+**單一任務也能一格一格設**（腳手架 #382）。廠主定的：「不要 xx以上 UI上不需要 …… 但要保留可以讓使用者自己自訂開關」。標籤是 `fac-gate-<格>-<值>`：
+
+| 格 | 值 |
+|---|---|
+| `requirements` | `stop`、`auto`、`stop-if-ui` |
+| `design`、`tasks`、`review`、`verify` | `stop`、`auto` |
+
+每一格由近到遠找：這一筆一格一格設的標籤、這一筆的模式標籤、主任務的同樣兩種、再上一層，都沒有才照 `factory.json`。所以控制台要整筆照自己的設，就五格都貼。同一筆同一格有兩個值、或標籤寫錯（例如 `fac-gate-review-stop-if-ui`），讀不懂：五格都停。設定留在任務的標籤上，控制台不存狀態。工人跑的時候改了，照 #211 看方向：變嚴留著，變鬆改回去。派工替每座工廠建好這十一個標籤。
+
 **模式只是預先填好的五格。** 機器可讀的那一份是 `.factory/gates.json`，共用的，派工與控制台都讀它。工廠選了什麼寫在 `factory.json` 的 `dispatch.gates`，寫的是五格，不是模式的名字。
 
 **模式不是層級。** 層級（第 3 節）決定每一站的產出寫給誰看，現在只有 L3。模式只決定停在哪。風險說明照舊寫給看得懂 diff 的人。
@@ -1724,7 +1733,7 @@ flowchart TD
 
 | 順序 | 看哪裡 |
 |---|---|
-| 1 | 任務自己的模式標籤：`gates.json` 的 `presets` 每一個的 `label` |
+| 1 | 任務自己的關卡標籤：一格一格設的 `fac-gate-<格>-<值>`，再來是模式標籤（`gates.json` 的 `presets`）。一格一格找，見上面 |
 | 2 | 主任務的模式標籤，一路往上找 |
 | 3 | `factory.json` 的 `dispatch.gates`。少寫的格子當成 `stop` |
 | 4 | 沒有 `dispatch.gates` 的舊工廠：照 `dispatch.autopilot`（5.5.6）。也沒開的話規格三道與驗證停，審查不單獨停 |
@@ -1793,7 +1802,7 @@ flowchart LR
 
 | 記號 | 說明 |
 |---|---|
-| ① | 腳手架每一個改到 `template/` 的 PR，在 `changes/` 新增一份說明：白話標題、影響哪幾站、改前、改後、關卡變嚴或變鬆。格式在 `scripts/check-changes.py` 開頭。漏寫的，腳手架的 CI 不讓合併。只改腳手架自己的東西不用寫，也不會列出來 |
+| ① | 腳手架每一個改到 `template/` 的 PR，在 `changes/` 新增一份說明：白話標題、影響哪幾站、改前、改後、關卡變嚴或變鬆；變鬆的寫明放掉哪幾格（`gates_changed`）。格式在 `scripts/check-changes.py` 開頭。漏寫的，腳手架的 CI 不讓合併。只改腳手架自己的東西不用寫，也不會列出來 |
 | ② | 每 `upgrade.check_every_hours` 小時（預設 6）。派工在這台機器上留一份腳手架的 clone（不在工廠目錄裡），**用工廠現在裝的那一版**跑 `upgrade-factory.py --diff`：還沒升級的新程式不先跑。結果寫 `.factory/dispatch-upgrade.json`。連不上就寫「查不到」，不說成最新 |
 | ③ | 控制台開一筆任務，標題寫版本（commit），貼 `fac-upgrade`；略過貼 `fac-upgrade-skip`。標籤只有有寫入權限的帳號貼得上，任務內文與留言的字觸發不了 |
 | ④ | 只能升到最新的那一版、只能整版。這座工廠改過腳手架的檔案、或腳手架拿掉了它還有的共用檔案，就停下來，在對話裡處理。PR 的 commit 帶帳本的一列：升級程式自己記 |
@@ -1808,12 +1817,14 @@ flowchart LR
 | `up_to_date` | 已經是最新的 |
 | `changes[]` | 一項一筆：`title`、`stations`、`before`、`after`、`gates`（`stricter`、`looser`、`same`）、`issues`。`noted` 是 `false` 的是沒寫說明的舊改動，標題用 PR 的標題，`gates` 是 `null` |
 | `checks.untouched` | 這座工廠沒有改過腳手架的檔案。`files` 是改過的 |
-| `checks.gates` | 關卡不會變鬆。`looser` 是會變鬆的，`unknown` 是分不出來的 |
+| `checks.gates` | 關卡不會變鬆。`looser` 是會變鬆的，一項是 `{title, gates}`，`gates` 是放掉的那幾格（腳手架 #380）；`unknown` 是沒寫說明、分不出來的標題 |
 | `checks.manual` | 沒有要另外手動處理的。`files` 是腳手架拿掉了、工廠還有的共用檔案 |
 | `review` | 改了哪些非共用的範本檔案。升級不換它們，給人看，不擋 |
 | `direct` | 三項都過，可以直接升級 |
 
-**`.factory/dispatch-upgrade.json` 的其他欄位**：`skipped` 是略過的版本；`job` 是最近一次升級：`issue`、`target`、`branch`、`state`（`upgrading`、`waiting-owner`、`waiting-ci`、`merging`、`merged`、`stopped`）、停下來的 `reason` 與 `why`。停下來的那一筆，派工留言寫理由並關掉它：再按一次就是新的一筆。
+**等確認時按略過**，升級的 PR 關掉、分支刪掉，`job` 記成 `skipped`（腳手架 #380）。升級程式記帳時每一項都列，欄位照那座工廠帳本的表頭。
+
+**`.factory/dispatch-upgrade.json` 的其他欄位**：`skipped` 是略過的版本；`job` 是最近一次升級：`issue`、`target`、`branch`、`state`（`upgrading`、`waiting-owner`、`waiting-ci`、`merging`、`merged`、`stopped`、`skipped`）、停下來的 `reason` 與 `why`。停下來的那一筆，派工留言寫理由並關掉它：再按一次就是新的一筆。
 
 **還是要在對話裡升級的**：這座工廠裝的腳手架還沒有 `--diff`（#351 之前的版本），或 manifest 沒記腳手架在哪（`scaffold.repo`）。在對話裡升級一次，兩樣都補上。改到 `.github/workflows/` 的版本，推的權杖要有 workflow 權限；GitHub App 沒有，派工會停下來說。
 
@@ -2065,26 +2076,27 @@ flowchart LR
 |---|---|
 | ① | 一次外迴圈是一筆帶 `fac-outer` 的任務。到期派工開；廠主按「啟動外迴圈」也是開一筆。外迴圈工人 `fac-outer` 一輪做完前三站，跑在主 checkout，只交出 `.factory/tmp/outer-<編號>.json`。監控站看工人的部分只記錄，紀錄給它讀 |
 | ② | 派工照那份 JSON 開任務：查不出原因的、腳手架層級的、要改共用檔案的、廠主選過不改而沒有更嚴重的，都不變成建議；最多兩個。腳手架層級的在背後回報腳手架，先找別的工廠報過的那一筆。**沒有建議就留一句「跑過了，沒有要改的」，關掉** |
-| ③ | 每個建議各自決定：`fac-outer-approve-<k>` 核准、`fac-outer-decline-<k>` 不改、`fac-outer-return-<k>` 退回（同時留言寫哪裡不對，派工抄給工人重寫那一個）。標籤只有有寫入權限的帳號貼得上 |
-| ④ | 另一個工人 `fac-outer-apply` 在 `outer/<編號>` 的 worktree 裡，只看得到核准的建議。改、記帳、commit。派工比對它改了哪些檔案 |
-| ⑤ | 多改了別的、或沒記帳：推上分支讓廠主看，貼 `fac-outer-keep-approved` 只留核准的、`fac-outer-keep-all` 都留下、`fac-outer-drop` 都不改。選擇只對他看到的那個 commit 有效 |
+| ③ | 每個建議各自決定：`fac-outer-approve-<k>-<版本>` 核准、`fac-outer-decline-<k>-<版本>` 不改、`fac-outer-return-<k>-<版本>` 退回（同時留言寫哪裡不對，派工抄給工人重寫那一個）。**標籤帶建議的版本**：退回重寫之後版本變了，對舊版本的決定不算（腳手架 #380）。派工貼出一個版本時建那三個標籤，結束時刪掉。標籤只有有寫入權限的帳號貼得上 |
+| ④ | 另一個工人 `fac-outer-apply` 在 `outer/<編號>` 的 worktree 裡，只看得到核准的建議。改、記帳、commit。派工先比檔案，推上分支，再叫一個**乾淨的** `fac-outer` 比內容：diff 有沒有照每一個建議的「改後」做、有沒有多做。廠主核准的是那一句話，不是那個檔案（腳手架 #380）。工人改到一半發現是腳手架層級或做不到，停下來寫原因，廠主貼 `fac-outer-drop` 都不改 |
+| ⑤ | 內容不一樣、多改了別的檔案、或沒記帳：停下來讓廠主看分支。**一個建議一個選**：`fac-outer-keep-<k>` 照改的留下、`fac-outer-drop-<k>` 這一個不改；多改的檔案不另外選就拿掉。也可以整次選：`fac-outer-keep-approved` 只留核准的檔案、`fac-outer-keep-all` 都留下、`fac-outer-drop` 都不改。選擇只對他看到的那個 commit 有效 |
 
 **每一站交出什麼**寫在 `.factory/outer/<任務編號>.json`，控制台照它畫：
 
 | 欄位 | 意思 |
 |---|---|
-| `stage` | `find`、`decide`、`apply`、`different`、`merging`、`done`、`nothing`、`dropped`、`failed` |
+| `stage` | `find`、`decide`、`apply`、`check`、`different`、`blocked`、`merging`、`done`、`nothing`、`dropped`、`failed` |
 | `since`、`next_due` | 讀了哪一天之後的紀錄、下一次什麼時候跑 |
 | `find.problems[]` | 問題、哪一站（`station`）、遇到幾次（`count`）、要不要查（`investigate`）、`sources`、`cause`、`level` |
-| `suggestions[]` | `title`、`files`、`before`、`after`、`unsure_scaffold`、`version`、`decision` |
+| `suggestions[]` | `title`、`if_not`（不改會怎樣）、`files`、`before`、`after`、`unsure_scaffold`、`version`、`decision`、`check`（比對的結果：`same`、`why`）、`kept`（不一樣時廠主選了留不留） |
+| `different`、`picks` | 比對不一樣的建議編號、廠主一個一個選的結果 |
 | `dropped[]` | 沒變成建議的與原因 |
-| `apply` | 做到五步裡的哪一步（`step`：`edit`、`compare`、`merge`、`record`、`close`）、`branch`、`head`、`files`、`extra` |
+| `apply` | 做到哪一步（`step`：`edit`、`compare`、`check`、`merge`、`record`、`close`）、`branch`、`head`、`files`、`extra`、`no_ledger`、停下來時工人寫的 `asked` |
 | `stopped_at`、`reason` | 失敗時停在哪一站、為什麼 |
 | `reported` | 回報腳手架的問題與那一筆的位置 |
 
 每一次結束寫一行到 `.factory/outer/log.jsonl`，那就是外迴圈紀錄。廠主選過「不改」的記在 `.factory/outer/declined.json`：同一站同一個問題，遇到幾次沒有比上次多，就不再提。升級在帳本記一列，見 5.5.8。
 
-**每次改工廠都要記帳。** `ci.py ledger` 在 PR 與 merge queue 上查：改了 `.claude/skills/`、`.factory/`（預覽情境、合約宣告、指令宣告除外）、`CLAUDE.md`、`CONTEXT.md`，帳本「帳」那一節卻沒有多一列，就紅。產品任務順手加預覽情境、改技術規格的不算改工廠。
+**每次改工廠都要記帳。** `ci.py ledger` 在 PR 與 merge queue 上查：改了 `.claude/skills/`、`.factory/`（預覽情境、合約宣告、指令宣告除外）、`CLAUDE.md`、`CONTEXT.md`，帳本「帳」那一節卻沒有多一列，就紅。產品任務順手加預覽情境、改技術規格、補 `CONTEXT.md`「這個產品」那一節的名詞，都不算改工廠（腳手架 #379）。`CONTEXT.md` 的改動只要碰到那一節以上，或找不到那一節，就照算。
 
 ## 8. 量測
 

@@ -201,10 +201,12 @@ def change_items(old: str, new: str) -> list:
             d = show_json(c, rel) or {}
             out.append({"commit": c, "date": date, "noted": True, "title": d.get("title") or rel,
                         "stations": d.get("stations") or [], "before": d.get("before"), "after": d.get("after"),
-                        "gates": d.get("gates"), "issues": d.get("issues") or []})
+                        "gates": d.get("gates"), "gates_changed": d.get("gates_changed") or [],
+                        "issues": d.get("issues") or []})
         if not notes and any(p.startswith("template/") for _, p in paths):
             out.append({"commit": c, "date": date, "noted": False, "title": subject(c),
-                        "stations": [], "before": None, "after": None, "gates": None, "issues": []})
+                        "stations": [], "before": None, "after": None, "gates": None, "gates_changed": [],
+                        "issues": []})
     return out
 
 
@@ -227,10 +229,11 @@ def diff(factory: Path, to: str) -> dict:
       "checked_at", "reachable": bool, "error": str | null,     # 連不上或對不起來寫在 error，不說成最新
       "current": {"commit", "date"}, "latest": {"commit", "date"},
       "up_to_date": bool,
-      "changes": [{"commit", "date", "noted", "title", "stations", "before", "after", "gates", "issues"}],
+      "changes": [{"commit", "date", "noted", "title", "stations", "before", "after", "gates", "gates_changed", "issues"}],
       "checks": {
         "untouched": {"ok", "files"},   # 這座工廠沒有改過腳手架的檔案。改過的升級會停
-        "gates":     {"ok", "looser", "unknown"},   # 關卡不會變鬆。沒寫說明的分不出來，也算沒過
+        "gates":     {"ok", "looser", "unknown"},   # 關卡不會變鬆。looser 是 [{"title", "gates": [放掉的格]}]，
+                                                    # unknown 是沒寫說明、分不出來的標題，也算沒過
         "manual":    {"ok", "files"}},  # 沒有要另外手動處理的：腳手架拿掉了、工廠還有的共用檔案
       "review": [...],                  # 改了哪些非共用的範本檔案。升級不換它們，給人看，不擋
       "direct": bool                    # 三項都過、對得起來，可以直接升級
@@ -274,7 +277,8 @@ def diff(factory: Path, to: str) -> dict:
     touched = sorted(rel for rel, rec in recorded.items()
                      if (now.get(rel) or {}).get("sha256") != rec.get("sha256"))
     gone = sorted(rel for rel in recorded if not git_ok("cat-file", "-e", f"{new}:template/{rel}"))
-    looser = [i["title"] for i in items if i["gates"] == "looser"]
+    # 放掉的是哪幾格，控制台照它列（腳手架 #380）。
+    looser = [{"title": i["title"], "gates": i["gates_changed"]} for i in items if i["gates"] == "looser"]
     unknown = [i["title"] for i in items if not i["noted"]]
     names = git("diff", "--name-only", f"{old}..{new}", "--", "template").splitlines() if old != new else []
     out["review"] = [n.removeprefix("template/") for n in names
@@ -289,7 +293,10 @@ def diff(factory: Path, to: str) -> dict:
 
 
 def ledger_row(factory: Path, old: str, new: str, version: str):
-    """帳本「帳」那一節加一列。找不到那一節就印出來，不擋升級。"""
+    """帳本「帳」那一節加一列。找不到那一節就印出來，不擋升級。
+
+    每一項都列，不截斷；欄位照那座工廠的表頭（腳手架 #380）：前四欄是日期、層、訊號、改了什麼，
+    認得的欄位（標題、影響哪一站、改哪個檔案、來源、升級）照名字填，其他的留空。"""
     path = factory / "docs" / "factory-log.md"
     try:
         text = path.read_text(encoding="utf-8")
@@ -300,9 +307,6 @@ def ledger_row(factory: Path, old: str, new: str, version: str):
         items = change_items(old, git("rev-parse", "HEAD")) if old else []
     except subprocess.CalledProcessError:
         items = []
-    what = "、".join(i["title"].replace("|", "／") for i in items[:5]) + ("……" if len(items) > 5 else "")
-    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    row = f"| {day} | 升級 | 腳手架 {old[:7] or '?'} → {version} | {len(items)} 項{('：' + what) if what else ''} |\n"
     head = "\n## 帳\n"
     if head not in text:
         print("\n帳本沒有「帳」那一節，沒有記帳。要人補一列。")
@@ -311,9 +315,21 @@ def ledger_row(factory: Path, old: str, new: str, version: str):
     rest = text[i:]
     nxt = rest.find("\n## ")
     section = rest if nxt < 0 else rest[:nxt + 1]
+    header = next((l for l in section.splitlines() if l.startswith("| 日期")), "| 日期 | 層 | 訊號 | 改了什麼 |")
+    cols = [c.strip() for c in header.strip().strip("|").split("|")]
+    clean = lambda t: str(t or "").replace("|", "／").replace("\n", " ")
+    what = "、".join(clean(x["title"]) for x in items)
+    stations = "、".join(dict.fromkeys(s for x in items for s in x.get("stations") or []))
+    issues = "、".join(dict.fromkeys(f"#{n}" for x in items for n in x.get("issues") or []))
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    known = {"日期": day, "層": "升級", "訊號": f"腳手架 {old[:7] or '?'} → {version}",
+             "改了什麼": f"{len(items)} 項" + (f"：{what}" if what else ""),
+             "標題": f"升級腳手架到 {version}", "影響哪一站": stations, "改哪個檔案": "共用檔案",
+             "來源": f"腳手架 {issues}" if issues else "", "升級": version}
+    row = "| " + " | ".join(known.get(c, "") for c in cols) + " |\n"
     section = section.rstrip("\n") + "\n" + row
     path.write_text(text[:i] + section + ("" if nxt < 0 else rest[nxt + 1:]), encoding="utf-8")
-    print(f"\n帳本記了一列：{row.strip()}")
+    print(f"\n帳本記了一列：{row.strip()[:300]}")
 
 
 def main(argv) -> int:
