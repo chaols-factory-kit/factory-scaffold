@@ -383,10 +383,11 @@ factory-console 跑了一百多輪、`.factory/traces/` 一直是空的，才發
 |---|---|---|
 | 讀什麼 | 只讀一站的 span，不讀子 span | 輸出只有數字，指令全文進不來 |
 | 門檻 | `factory.json` 的 `monitor.outliers`。沒有就用預設值，輸出寫明 | 數字只定一個地方 |
-| 中位數 | 同一站全部歷史，扣掉那一輪自己。只挑 `--since` 之後的輪 | 一段期間的輪太少，中位數不穩 |
-| 幾筆離群 | 照輪數。同一輪的 token 與時間都離群，也只算一筆 | 各算一筆的話，同一輪數兩次，236 筆挑不出該看哪幾筆（腳手架 #210） |
+| 中位數 | 同一站在 `--since` 之前 `baseline_days` 天（預設 3）的輪。那幾天不夠 `min_runs` 輪，連這段期間的其他輪一起算，扣掉那一輪自己。只挑 `--since` 之後的輪 | 拿全部歷史的話，工人普遍變重之後大部分都算離群：factory-console 一天 172 輪，全部歷史比 2 倍有一百多輪，前 3 天比是 27 輪（腳手架 #368） |
+| 整站變重 | 每一站的 `drift`：這段期間的中位數是前 `baseline_days` 天的幾倍。不混進離群 | 只換基準的話，慢慢變重會跟著基準一起往上，沒有人發現。整站變重跟少數幾輪繞圈是兩個訊號 |
+| 幾筆離群 | 照輪數。同一輪的 token 與時間都離群，也只算一筆。`outliers` 照倍數由大到小只列前 `max_listed` 筆（預設 10），`outlier_runs` 是全部的數目 | 各算一筆的話，同一輪數兩次，236 筆挑不出該看哪幾筆（腳手架 #210）。全列等於沒列（#368） |
 | token 花在哪 | 每一站這段期間的合計、占全部幾成、token 離群的那幾輪占這一站幾成，連同一樣長的上一段 | 只有合計答不出該先改哪一站，也分不出是少數幾輪很重還是整體都重（腳手架 #210） |
-| 報告列哪幾筆 | `report_outliers`：每一站 token 最多的三輪 | 全部列出來沒有人讀。帳本照舊記每一筆 |
+| 報告列哪幾筆 | `report_outliers`：每一站 token 最多的三輪 | 全部列出來沒有人讀。帳本記 `outliers` 那幾筆 |
 | 為什麼是腳本 | 監控站沒有能算數的工具。給 `python3` 等於給任意程式 | 沒有工具時工人在推理裡算，span 一多就算錯，而且算錯不留痕跡（腳手架 #137） |
 
 ### 2.6 語意 diff 用 difftastic
@@ -1480,6 +1481,19 @@ flowchart TD
 | `cpus`、`cpu_percent`、`memory_total`、`memory_used` | CPU 與記憶體。記憶體是位元組。問不到時留著上一次的數字 |
 | `arch`、`image`、`sandbox_down` | 處理器、工人映像的標籤、執行層起不來的原因 |
 | `workers[]` | 在跑的 container：`name`、`task`、`skill`、`state` |
+
+**過去的狀況**記在 `.factory/dispatch-machines.jsonl`（腳手架 #372）。`dispatch-machines.json` 只有最新一次，輔機斷過線事後查不到。真的去問的那一次，每一台輔機接著寫一行；離上次不到一分鐘而沒問的不寫。主機的數字已經在 `dispatch-rounds.jsonl`，不重複記。保留天數跟它一樣，是 `dispatch.round_log_days`。沒登記輔機就沒有這個檔案。寫不成只印警告，不影響派工。
+
+| 欄位 | 意思 |
+|---|---|
+| `at` | 這一次問的時間，UTC |
+| `name`、`slots` | 哪一台、位子數。`slots` 是 `0` 也照記 |
+| `answered` | 這一次問到了沒 |
+| `reachable` | 判定連不連得上。跟上面一樣，連續 2 次問不到才是 `false` |
+| `usable` | 這一次能不能派 |
+| `cpus`、`cpu_percent`、`memory_used`、`memory_total`、`workers` | CPU、記憶體（位元組）、在跑幾個 container。**`answered` 是 `false` 的那一行都是 `null`**，不沿用上一次 |
+
+主機沒在問的那一段（關機、派工沒跑）沒有任何一行，跟「問了但連不上」分得開。不寫連不上的原因：原文裡有位址與 SSH 的錯誤。
 
 `dispatch-running.json` 派到輔機的那幾筆多三格：`machine`、`remote_id`、`labels`。沒有 `machine` 就是在主機。
 
