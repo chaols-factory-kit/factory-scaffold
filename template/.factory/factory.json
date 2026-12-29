@@ -95,6 +95,11 @@
     }
   },
 
+  "upgrade": {
+    "check_every_hours": 6,
+    "note": "派工每幾小時查一次這座工廠跟腳手架最新版差什麼，寫 .factory/dispatch-upgrade.json，控制台照它畫「與腳手架差異」。查用的是這座工廠現在裝的那一版的 upgrade-factory.py --diff。升級由任務觸發：標題寫版本，貼 fac-upgrade 升級、fac-upgrade-skip 略過；會讓關卡變鬆的要在同一筆貼 fac-upgrade-confirm。見腳手架 docs/factory.md 5.5.8（腳手架 #351）"
+  },
+
   "trace": {
     "format": "opentelemetry",
     "backend": "files",

@@ -54,6 +54,15 @@ for path in root.rglob("*"):
         path.write_text(new, encoding="utf-8")
 PY
 
+# 腳手架在哪。派工照它查差異、升級（腳手架 #351）。是腳手架自己知道的事，不是要廠主答的。
+python3 - "$target/.factory/manifest.json" "$(git -C "$here" remote get-url origin 2>/dev/null || true)" <<'PY'
+import json, sys
+path, repo = sys.argv[1:]
+d = json.load(open(path, encoding="utf-8"))
+d.setdefault("scaffold", {})["repo"] = repo
+open(path, "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=2) + "\n")
+PY
+
 python3 "$here/scripts/shared-hashes.py" write "$target"
 
 git -C "$target" init -q

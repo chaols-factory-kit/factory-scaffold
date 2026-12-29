@@ -131,7 +131,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 
 ---
 
-## 程式碼只有七支腳本
+## 程式碼只有八支腳本
 
 沒有 `package.json`、沒有建置、沒有測試框架、沒有 lint。**不要編一個。**
 
@@ -144,8 +144,9 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | `scripts/import-profile.py` | 把廠主設定檔匯入一座工廠。在對話裡跑，不開任務 | `python3 scripts/import-profile.py <設定檔> <工廠 worktree> --check` |
 | `scripts/attach-console.sh` | 給一座工廠附加控制台。下載、核對、交給 release 裡的 `cli.mjs` | `bash -n scripts/attach-console.sh` |
 | `scripts/check-glossary.py` | 同一個名詞不准同時在兩份名詞表。CI 跑它 | `python3 scripts/check-glossary.py` |
+| `scripts/check-changes.py` | 改了範本就要有 `changes/` 的改動說明，說明的形狀要對。CI 跑它 | `python3 scripts/check-changes.py` |
 
-七支都刻意寫成**沒有相依套件**：bash、python3 標準庫、git、`gh`。
+八支都刻意寫成**沒有相依套件**：bash、python3 標準庫、git、`gh`。
 
 `template/.claude/skills/` 底下有十三份 skill。它們是純文字，不是程式碼。
 
@@ -158,6 +159,7 @@ L1 民眾與 L2 稍有背景是設計保留，未來會存在。保留它們而�
 | `template/.factory/sandbox.py` 加一種執行層 | `docs/factory.md` 5.5.5.2，並對 `docs/security.md` 的架構規則逐條重驗。`scripts/dispatch.py` 也讀這一份，沒有第二份 |
 | `template/.factory/remote.py` 的斷線時間或狀況檔欄位 | `docs/factory.md` 5.5.5.12。控制台照那張表讀 |
 | `new-factory.sh` 填哪些佔位符 | `docs/factory-setup.md` 第 2 節。它只填腳手架自己知道的那三個 |
+| 改到 `template/` 的任何東西 | 在 `changes/` 新增一份改動說明。工廠的「與腳手架差異」照它列，漏寫的升級要停下來等廠主。格式在 `scripts/check-changes.py` 開頭 |
 | `import-profile.py` 印的關卡嚴重性 | `template/CLAUDE.md` 的「廠主要改停在哪幾關」。同一組話 |
 | `attach-console.sh` 怎麼叫 `cli.mjs` | `docs/factory.md` 2.1 的「控制台」。旗標是控制台 repo 定的，對它的 `deploy/README.md` |
 
@@ -958,6 +960,11 @@ factory-console 回報的四筆。#367 寫明先放著，沒動。
 |---|---|
 | **監控到期只等主 checkout 空出來**，在接力裡起它；等的時候與它在跑時不派分辨與上線，其他站照常。`monitor-due` 不再寫 | 實作、審查、驗證、規格都在自己的 worktree。整個停派的話 factory-console 一次停 46 分鐘（#367）。分辨站並行（第 8 點）不做：它們寫 `.factory/tmp/` 的檔名不分任務，同時跑會互相蓋掉，省下的也只有一天約 5 分鐘 |
 | 輔機多一格 **`skills`**：那一台跑哪幾站，只認 `REMOTE_OK` 裡的。**審查站先不加進 `REMOTE_OK`** | 每一台規格不同（#354）。審查站跑在主 checkout，而 `remote.collect` 整個換掉工作目錄的 `.factory/tmp/` 與 `.factory/evidence/`，會把主 checkout 的蓋掉。要先讓它有自己的 worktree，省下的又只有一輪 2 到 3 分鐘 |
+| **工廠查得出跟腳手架差什麼，控制台可以按升級**。腳手架改到 `template/` 就要在 `changes/` 寫一份說明，CI 擋。`upgrade-factory.py --diff` 只讀；派工每 6 小時用**工廠現在裝的那一版**查，寫 `.factory/dispatch-upgrade.json` | #351。用現在那一版查：升級前就跑新版的程式碼，等於沒問廠主就裝了。所以 #351 之前的工廠要在對話裡升級一次才查得到 |
+| 觸發是**標籤**：任務標題寫版本，`fac-upgrade` 升級、`fac-upgrade-skip` 略過、`fac-upgrade-confirm` 確認關卡會變鬆 | 標籤只有有寫入權限的帳號貼得上，內文與留言的字觸發不了。確認綁在那一筆寫的版本 |
+| 只升到最新、只能整版。檢查都過而且說明都寫了不變鬆，**CI 綠派工就合併**；沒寫說明的舊改動**算分不出來，要確認** | 分不出會不會變鬆就當成會。停下來的那一筆留言寫理由並關掉，再按一次是新的一筆：留著的話，沒有狀態標籤的任務會被派給分辨站 |
+| 升級程式**自己在帳本記一列** | #350 第 14 條：升級由升級程式記。跟升級同一個 commit |
+| manifest 多記 **`scaffold.repo`**，`new-factory.sh` 與升級程式寫 | 派工要知道去哪查。腳手架自己知道的事，不是要廠主答的 |
 
 ---
 
@@ -1037,9 +1044,10 @@ factory-console 回報的四筆。#367 寫明先放著，沒動。
 factory-scaffold/
   README.md                     ✓ 專案說明
   CONTEXT.md                    ✓ 腳手架專用的名詞。共用的在範本
+  changes/                      ✓ 改動說明。改到範本一項一份，工廠查差異讀它
   CLAUDE.md                     本檔
   .github/workflows/
-    scaffold-checks.yml         ✓ 腳手架自己的 CI。只跑 check-glossary.py
+    scaffold-checks.yml         ✓ 腳手架自己的 CI。跑 check-glossary.py 與 check-changes.py
   docs/                         七份設計
   template/                     工廠範本。腳手架的產出就是它的複製品
     .gitignore                  ✓ 這台機器上的事不進版本控制
@@ -1096,6 +1104,7 @@ factory-scaffold/
     import-profile.py           ✓ 把廠主設定檔匯入一座工廠
     attach-console.sh           ✓ 建廠第 6 站附加控制台
     check-glossary.py           ✓ 兩份名詞表不准有同一個名詞
+    check-changes.py            ✓ 改了範本就要有改動說明
 
 ../<工廠名>/                     產生出來的工廠，在隔壁
 ```

@@ -868,6 +868,9 @@ def plan(factory: Path):
     issues = sorted(issues, key=lambda i: order[i["number"]])
     jobs = []
     for issue in issues:
+        if any(l["name"] in UPGRADE_LABELS for l in issue["labels"]):
+            # 升級的請求不是產品產線的任務，由 upgrade_tick 處理（腳手架 #351）。
+            continue
         label = status_label([l["name"] for l in issue["labels"]])
         if label and label.startswith("衝突:"):
             jobs.append((issue["number"], label, None, "兩個狀態標籤。停下來，不要猜", []))
@@ -5663,6 +5666,10 @@ def main(argv):
             if action == "run" and only is None:
                 with WRITE_LOCK:
                     merge_spec_prs(factory, outcomes)
+                try:
+                    upgrade_tick(factory, conf)
+                except Exception as e:  # noqa: BLE001  升級壞了不能讓派工停下來
+                    print(f"升級   出錯了，這一次跳過：{e}")
             try:
                 jobs = plan(factory)
             except GitHubFailed as e:
@@ -6328,6 +6335,265 @@ def remind_improve(factory: Path, conf, outcomes):
                              "issue": url.rsplit("/", 1)[-1], "at": at,
                              "day": today().isoformat()}
     save_json(factory, OUTCOME_FILE, outcomes)
+
+
+# ── 腳手架升級（腳手架 #351） ──
+#
+# 查得出這座工廠跟腳手架最新版差什麼，並讓廠主從控制台觸發升級。工人碰不到腳手架，所以是派工做。
+#
+# 查：每 upgrade.check_every_hours 小時，在這台機器上的一份腳手架 clone 裡，用**工廠現在裝的那一版**的
+#     upgrade-factory.py --diff 查。不跑還沒升級的新程式：升級前先跑新版的程式碼，等於沒問廠主就裝了。
+#     結果寫 .factory/dispatch-upgrade.json，控制台照它畫「與腳手架差異」。
+# 觸發：任務標題寫著版本（commit），貼 fac-upgrade 是升級、fac-upgrade-skip 是略過。標籤只有有寫入權限的
+#     帳號貼得上，所以任務內文與留言的字觸發不了。這幾筆不是產品產線的任務，plan 不派它們。
+# 升級：只升到最新的那一版、只能整版。開 upgrade/<版本> 分支、跑升級、開 PR。檢查都過而且關卡不會變鬆，
+#     CI 綠就合併；會變鬆或分不出來的，等廠主在那一筆貼 fac-upgrade-confirm。確認只對那一筆寫的版本有效。
+UPGRADE_FILE = ".factory/dispatch-upgrade.json"
+UPGRADE_LABEL = "fac-upgrade"
+UPGRADE_SKIP_LABEL = "fac-upgrade-skip"
+UPGRADE_CONFIRM_LABEL = "fac-upgrade-confirm"
+UPGRADE_LABELS = (UPGRADE_LABEL, UPGRADE_SKIP_LABEL, UPGRADE_CONFIRM_LABEL)
+UPGRADE_CHECK_HOURS = 6
+UPGRADE_POLL_SECONDS = 60
+COMMIT_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
+_upgrade_polled = [0.0]
+_upgrade_labels_made = [False]
+
+
+def scaffold_clone(factory: Path) -> Path:
+    """這台機器上給這座工廠用的腳手架 clone。不在工廠目錄裡：工廠目錄整個掛進工人的 container。"""
+    ident = hashlib.sha256(str(factory).encode()).hexdigest()[:12]
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / f"factory-scaffold-{ident}"
+
+
+def scaffold_at(factory: Path, repo: str, commit: str, name: str):
+    """clone 準備好，<clone>.<name> 停在 commit。回那個目錄，或 (None, 原因)。"""
+    clone = scaffold_clone(factory)
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        if not (clone / ".git").exists():
+            clone.parent.mkdir(parents=True, exist_ok=True)
+            done = subprocess.run(["git", "clone", "-q", repo, str(clone)], capture_output=True, text=True, env=env, timeout=300)
+        else:
+            done = subprocess.run(["git", "-C", str(clone), "fetch", "-q", "origin"], capture_output=True, text=True, env=env, timeout=120)
+    except subprocess.TimeoutExpired:
+        return None, "連不上腳手架的遠端，查不到"
+    if done.returncode != 0:
+        return None, "連不上腳手架的遠端，查不到"
+    if git(["cat-file", "-e", f"{commit}^{{commit}}"], clone, check=False).returncode != 0:
+        return None, f"腳手架裡找不到 {commit[:7]}"
+    at = clone.with_name(f"{clone.name}.{name}")
+    if not at.exists():
+        done = git(["worktree", "add", "-q", "--force", "--detach", str(at), commit], clone, check=False)
+    else:
+        done = git(["checkout", "-q", "--force", "--detach", commit], at, check=False)
+    if done.returncode != 0:
+        return None, f"腳手架停不到 {commit[:7]}：{done.stderr.strip()[-200:]}"
+    return at, ""
+
+
+def upgrade_check(factory: Path, conf, up):
+    """用工廠現在裝的那一版查差異，寫進 up["diff"]。"""
+    man = load_json(factory, ".factory/manifest.json").get("scaffold") or {}
+    repo, commit = man.get("repo") or "", man.get("commit") or ""
+    at = now_utc()
+    if not repo or not commit or "{{" in commit:
+        up["diff"] = {"checked_at": at, "reachable": None, "error": "manifest 沒有記腳手架在哪。在對話裡升級一次就會記"}
+        return
+    tree, why = scaffold_at(factory, repo, commit, "current")
+    if not tree:
+        up["diff"] = {"checked_at": at, "reachable": False, "error": why}
+        return
+    done = subprocess.run([sys.executable, str(tree / "scripts" / "upgrade-factory.py"), str(factory), "--diff"],
+                          capture_output=True, text=True, timeout=600)
+    try:
+        up["diff"] = json.loads(done.stdout)
+    except ValueError:
+        up["diff"] = {"checked_at": at, "reachable": None,
+                      "error": "這座工廠裝的腳手架還查不了差異。在對話裡升級一次，之後就查得到"}
+
+
+def upgrade_say(factory: Path, number: int, body: str):
+    tmp = factory / ".factory" / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    path = tmp / f"upgrade-{number}.md"
+    path.write_text(body, encoding="utf-8")
+    subprocess.run(station_marked(["gh", "issue", "comment", str(number), "--body-file", str(path)]),
+                   cwd=factory, capture_output=True, text=True)
+
+
+def upgrade_stop(factory: Path, up, number: int, reason: str, why: str):
+    """停下來等廠主：留言寫理由、關掉那一筆。標籤留著，plan 才不會把它當成新任務派給分辨站。
+    要再試一次，從控制台再按一次（開新的一筆）。原因同時寫進 dispatch-upgrade.json，控制台照它顯示。"""
+    up["job"] = {**(up.get("job") or {}), "issue": number, "state": "stopped", "reason": reason, "why": why, "at": now_utc()}
+    upgrade_say(factory, number, f"派工：升級停下來，等你。\n\n理由：{why}\n\n處理好之後再按一次升級，開新的一筆。")
+    subprocess.run(["gh", "issue", "close", str(number)], cwd=factory, capture_output=True, text=True)
+
+
+def upgrade_lines(diff) -> str:
+    rows = []
+    for c in diff.get("changes") or []:
+        tag = {"stricter": "會多停下來等你", "looser": "會少停", "same": ""}.get(c.get("gates"), "沒有說明，分不出關卡會不會變")
+        rows.append(f"- {c['title']}" + (f"（{tag}）" if tag else ""))
+        if c.get("before"):
+            rows.append(f"  - 改前：{c['before']}\n  - 改後：{c['after']}")
+    return "\n".join(rows) or "- （沒有列得出來的改動）"
+
+
+def upgrade_start(factory: Path, conf, up, number: int, target: str):
+    """開分支、跑升級、開 PR。"""
+    diff = up.get("diff") or {}
+    latest = (diff.get("latest") or {}).get("commit") or ""
+    if diff.get("error") or not latest:
+        return upgrade_stop(factory, up, number, "unreachable", diff.get("error") or "還沒查到最新版")
+    if not latest.startswith(target):
+        return upgrade_stop(factory, up, number, "not-latest",
+                            f"這一筆寫的是 `{target[:7]}`，腳手架最新的是 `{latest[:7]}`。只能升到最新的那一版")
+    checks = diff.get("checks") or {}
+    for key, word in (("untouched", "這座工廠改過腳手架的檔案"), ("manual", "腳手架拿掉了這座工廠還有的共用檔案")):
+        if not (checks.get(key) or {}).get("ok"):
+            files = "、".join((checks.get(key) or {}).get("files") or [])
+            return upgrade_stop(factory, up, number, key, f"{word}：{files}。要在對話裡決定怎麼處理")
+    man = load_json(factory, ".factory/manifest.json").get("scaffold") or {}
+    tree, why = scaffold_at(factory, man.get("repo") or "", latest, "target")
+    if not tree:
+        return upgrade_stop(factory, up, number, "unreachable", why)
+    base = default_branch(factory)
+    branch = f"upgrade/{latest[:7]}"
+    wt = factory.parent / f".{factory.name}-upgrade"
+    git(["worktree", "remove", "--force", str(wt)], factory, check=False)
+    git(["fetch", "-q", "origin", base], factory, check=False)
+    done = git(["worktree", "add", "-q", "-B", branch, str(wt), f"origin/{base}"], factory, check=False)
+    if done.returncode != 0:
+        return upgrade_stop(factory, up, number, "worktree", f"開不了 worktree：{done.stderr.strip()[-200:]}")
+    try:
+        run = subprocess.run([sys.executable, str(tree / "scripts" / "upgrade-factory.py"), str(wt)],
+                             capture_output=True, text=True, timeout=600)
+        if run.returncode != 0:
+            tail = "\n".join((run.stdout + run.stderr).strip().splitlines()[-8:])
+            return upgrade_stop(factory, up, number, "script", f"升級程式停下來了：\n\n```\n{tail}\n```")
+        git(["add", "-A"], wt)
+        version = (load_json(wt, ".factory/manifest.json").get("scaffold") or {}).get("version") or latest[:7]
+        made = git(["commit", "-q", "-m", f"升級腳手架到 {version}（#{number}）"], wt, check=False)
+        if made.returncode != 0:
+            return upgrade_stop(factory, up, number, "commit", f"commit 不了：{(made.stderr or made.stdout).strip()[-200:]}")
+        push = git(["push", "-q", "--force", "-u", "origin", branch], wt, check=False)
+        if push.returncode != 0:
+            hint = "。改到 `.github/workflows/` 要有 workflow 權限的權杖，工人與 GitHub App 都沒有：在對話裡升級" \
+                if "workflow" in push.stderr else ""
+            return upgrade_stop(factory, up, number, "push", f"推不上去：{push.stderr.strip()[-200:]}{hint}")
+        looser = (checks.get("gates") or {})
+        need = looser.get("looser") or looser.get("unknown")
+        body = (f"派工：升級腳手架 `{(diff.get('current') or {}).get('commit', '')[:7]}` → `{latest[:7]}`。\n\n"
+                f"Closes #{number}\n\n## 改了什麼\n\n{upgrade_lines(diff)}\n\n"
+                + (f"## 要你確認\n\n這幾項會讓關卡變鬆，或沒有說明分不出來。看過了在 #{number} 貼 `{UPGRADE_CONFIRM_LABEL}`，"
+                   f"CI 綠了派工就合併：\n\n" + "\n".join(f"- {t}" for t in need) + "\n" if need else
+                   "三項檢查都過，關卡不會變鬆。CI 綠了派工就合併。\n"))
+        path = factory / ".factory" / "tmp" / f"upgrade-pr-{number}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+        made = subprocess.run(station_marked(["gh", "pr", "create", "--head", branch, "--base", base,
+                                              "--title", f"升級腳手架到 {version}", "--body-file", str(path)]),
+                              cwd=factory, capture_output=True, text=True)
+        if made.returncode != 0 and "already exists" not in made.stderr:
+            return upgrade_stop(factory, up, number, "pr", f"開不了 PR：{made.stderr.strip()[-200:]}")
+        up["job"] = {"issue": number, "target": latest, "branch": branch, "state": "waiting-owner" if need else "waiting-ci",
+                     "reason": None, "why": None, "at": now_utc(), "needs_confirm": bool(need)}
+        print(f"升級   開了 {branch} 的 PR。" + ("等廠主確認" if need else "等 CI"))
+    finally:
+        git(["worktree", "remove", "--force", str(wt)], factory, check=False)
+
+
+def upgrade_follow(factory: Path, up, labels):
+    """PR 開了之後：合併了就收，CI 紅就停，綠了而且不用確認（或確認了）就合併。"""
+    job = up["job"]
+    number = job["issue"]
+    done = subprocess.run(["gh", "pr", "view", job["branch"], "--json", "state,statusCheckRollup,mergeStateStatus"],
+                          cwd=factory, capture_output=True, text=True)
+    if done.returncode != 0:
+        return
+    d = json.loads(done.stdout)
+    if d.get("state") == "MERGED":
+        job.update(state="merged", at=now_utc())
+        print(f"升級   {job['branch']} 合併了")
+        return
+    if d.get("state") == "CLOSED":
+        job.update(state="stopped", reason="pr-closed", why="升級的 PR 被關掉了", at=now_utc())
+        return
+    if job.get("needs_confirm") and UPGRADE_CONFIRM_LABEL not in labels:
+        job["state"] = "waiting-owner"
+        return
+    checks = d.get("statusCheckRollup") or []
+    states = [(c.get("conclusion") or c.get("state") or "").upper() for c in checks]
+    if any(s in ("FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED") for s in states):
+        upgrade_stop(factory, up, number, "ci-red", f"升級的 PR 的 CI 紅了。看 {job['branch']} 的檢查")
+        return
+    if not checks or any(s not in ("SUCCESS", "NEUTRAL", "SKIPPED") for s in states):
+        job["state"] = "waiting-ci"
+        return
+    base = default_branch(factory)
+    if merge_queue_on(factory, base):
+        err = enqueue(factory, job["branch"])
+    else:
+        m = subprocess.run(["gh", "pr", "merge", job["branch"], "--merge", "--delete-branch"],
+                           cwd=factory, capture_output=True, text=True)
+        err = m.stderr.strip()[-200:] if m.returncode != 0 else None
+    if err:
+        if CHECKS_PENDING_RE.search(err):
+            return
+        upgrade_stop(factory, up, number, "merge-failed", f"合併不了：{err}")
+        return
+    job.update(state="merging", at=now_utc())
+    print(f"升級   {job['branch']} 送去合併")
+
+
+def upgrade_tick(factory: Path, conf):
+    """每一次重排叫一次。查差異到期了才查；有升級或略過的請求就處理。壞了只印，不影響派工。"""
+    if time.monotonic() - _upgrade_polled[0] < UPGRADE_POLL_SECONDS:
+        return
+    _upgrade_polled[0] = time.monotonic()
+    if not _upgrade_labels_made[0]:
+        # 控制台要貼得上，標籤得先在。已經有的照舊，不改顏色與說明以外的東西。
+        for name, desc in ((UPGRADE_LABEL, "升級腳手架。標題寫版本"), (UPGRADE_SKIP_LABEL, "略過這一版腳手架"),
+                           (UPGRADE_CONFIRM_LABEL, "看過升級會讓關卡變鬆，確認要升")):
+            subprocess.run(["gh", "label", "create", name, "--force", "--color", "5319e7", "--description", desc],
+                           cwd=factory, capture_output=True, text=True)
+        _upgrade_labels_made[0] = True
+    up = load_json(factory, UPGRADE_FILE)
+    every = ((conf.get("upgrade") or {}).get("check_every_hours") or UPGRADE_CHECK_HOURS)
+    last = (up.get("diff") or {}).get("checked_at") or ""
+    stale = not last or datetime.now(timezone.utc) - datetime.fromisoformat(last.replace("Z", "+00:00")) \
+        > timedelta(hours=float(every))
+    done = subprocess.run(["gh", "issue", "list", "--state", "open", "--json", "number,title,labels",
+                           "--search", f"label:{UPGRADE_LABEL},{UPGRADE_SKIP_LABEL}"],
+                          cwd=factory, capture_output=True, text=True)
+    asks = json.loads(done.stdout) if done.returncode == 0 else []
+    if stale or any(UPGRADE_LABEL in [l["name"] for l in a["labels"]] for a in asks):
+        upgrade_check(factory, conf, up)
+    for a in asks:
+        names = [l["name"] for l in a["labels"]]
+        m = COMMIT_RE.search(a.get("title") or "")
+        if not m:
+            upgrade_stop(factory, up, a["number"], "no-version", "標題沒有寫版本（commit）。升級與略過都要寫明是哪一版")
+            continue
+        if UPGRADE_SKIP_LABEL in names:
+            up.setdefault("skipped", [])
+            if m.group(1) not in up["skipped"]:
+                up["skipped"].append(m.group(1))
+            upgrade_say(factory, a["number"], f"派工：略過腳手架 `{m.group(1)[:7]}`。出下一版才會再提醒。")
+            subprocess.run(["gh", "issue", "close", str(a["number"])], cwd=factory, capture_output=True, text=True)
+            continue
+        job = up.get("job") or {}
+        if job.get("issue") == a["number"] and job.get("state") in ("waiting-ci", "waiting-owner", "merging"):
+            upgrade_follow(factory, up, names)
+        elif job.get("issue") != a["number"] or job.get("state") in ("stopped", "merged", None):
+            up["job"] = {"issue": a["number"], "target": m.group(1), "state": "upgrading", "at": now_utc()}
+            save_json(factory, UPGRADE_FILE, up)
+            upgrade_start(factory, conf, up, a["number"], m.group(1))
+    job = up.get("job") or {}
+    if job.get("state") == "merging" and not any(a["number"] == job.get("issue") for a in asks):
+        job.update(state="merged", at=now_utc())
+    save_json(factory, UPGRADE_FILE, up)
 
 
 if __name__ == "__main__":
