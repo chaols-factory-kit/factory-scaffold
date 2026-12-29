@@ -128,7 +128,10 @@ def machines(conf):
             raise ValueError(f"dispatch.machines 的 {name} 沒有寫 ssh，要是 ~/.ssh/config 裡的名字")
         if not isinstance(slots, int) or isinstance(slots, bool) or not 0 <= slots <= 32:
             raise ValueError(f"dispatch.machines 的 {name} 的 slots 要是 0 到 32 的整數")
-        out.append({"name": name, "ssh": ssh, "slots": slots})
+        skills = m.get("skills")
+        if skills is not None and (not isinstance(skills, list) or not all(isinstance(x, str) and x for x in skills)):
+            raise ValueError(f"dispatch.machines 的 {name} 的 skills 要是站名的清單，或不寫")
+        out.append({"name": name, "ssh": ssh, "slots": slots, "skills": skills})
     return out
 
 

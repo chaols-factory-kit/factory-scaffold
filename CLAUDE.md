@@ -952,6 +952,13 @@ factory-console 回報的四筆。#367 寫明先放著，沒動。
 | 監控挑離群**拿 `--since` 之前 `baseline_days` 天（預設 3）的中位數**，整站變重另外列 `drift`，帳本最多列 `max_listed`（預設 10）筆。**2 倍不動** | 全部歷史比，工人普遍變重之後大部分都算離群。2 倍是廠主定的（factory-console #62），#350 也說不動；factory-console 12-29 一天 172 輪，前 3 天比是 27 輪（#368） |
 | 主機每問一次輔機，**每一台記一行** `.factory/dispatch-machines.jsonl`。問不到的那一行 CPU 與記憶體是 `null`，不寫錯誤原文，保留 `round_log_days` 天 | `dispatch-machines.json` 只有最新一次，輔機停了五小時事後查不到。沿用上一次的數字會變成斷線時還有用量（#372） |
 
+廠主 2026-12-29 說「都通過吧 開始」：先放著的幾筆開始做，Claude 的建議都照收。
+
+| 決定 | 理由 |
+|---|---|
+| **監控到期只等主 checkout 空出來**，在接力裡起它；等的時候與它在跑時不派分辨與上線，其他站照常。`monitor-due` 不再寫 | 實作、審查、驗證、規格都在自己的 worktree。整個停派的話 factory-console 一次停 46 分鐘（#367）。分辨站並行（第 8 點）不做：它們寫 `.factory/tmp/` 的檔名不分任務，同時跑會互相蓋掉，省下的也只有一天約 5 分鐘 |
+| 輔機多一格 **`skills`**：那一台跑哪幾站，只認 `REMOTE_OK` 裡的。**審查站先不加進 `REMOTE_OK`** | 每一台規格不同（#354）。審查站跑在主 checkout，而 `remote.collect` 整個換掉工作目錄的 `.factory/tmp/` 與 `.factory/evidence/`，會把主 checkout 的蓋掉。要先讓它有自己的 worktree，省下的又只有一輪 2 到 3 分鐘 |
+
 ---
 
 ## 第一座工廠：第 1 站的答案
