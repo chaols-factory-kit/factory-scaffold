@@ -2045,6 +2045,47 @@ factory-console 的例子：監控站看到伺服器錯誤從 0 次變 14 次就
 
 ---
 
+### 7.7 外迴圈的六站
+
+廠主定的（2026-12-28，腳手架 #350）：「我覺得要在控制台上也可以操作 因為這是一站式控制台」。控制台照 factory-console `docs/design/factory-outer-loop/` 畫。這是編排那一半，寫薄：判準留在 skill，派工只搬東西、守規則。
+
+```mermaid
+flowchart LR
+  A(找問題①) --> B(查原因) --> C(分層級)
+  C --> D(開任務②)
+  D --> E{決定③}
+  E -->|核准| F(進行④)
+  E -->|退回| A
+  F --> G{跟建議一樣？}
+  G -->|一樣| H([CI 綠就合併、記錄、關任務])
+  G -->|不一樣| I(廠主選⑤)
+```
+
+| 記號 | 說明 |
+|---|---|
+| ① | 一次外迴圈是一筆帶 `fac-outer` 的任務。到期派工開；廠主按「啟動外迴圈」也是開一筆。外迴圈工人 `fac-outer` 一輪做完前三站，跑在主 checkout，只交出 `.factory/tmp/outer-<編號>.json`。監控站看工人的部分只記錄，紀錄給它讀 |
+| ② | 派工照那份 JSON 開任務：查不出原因的、腳手架層級的、要改共用檔案的、廠主選過不改而沒有更嚴重的，都不變成建議；最多兩個。腳手架層級的在背後回報腳手架，先找別的工廠報過的那一筆。**沒有建議就留一句「跑過了，沒有要改的」，關掉** |
+| ③ | 每個建議各自決定：`fac-outer-approve-<k>` 核准、`fac-outer-decline-<k>` 不改、`fac-outer-return-<k>` 退回（同時留言寫哪裡不對，派工抄給工人重寫那一個）。標籤只有有寫入權限的帳號貼得上 |
+| ④ | 另一個工人 `fac-outer-apply` 在 `outer/<編號>` 的 worktree 裡，只看得到核准的建議。改、記帳、commit。派工比對它改了哪些檔案 |
+| ⑤ | 多改了別的、或沒記帳：推上分支讓廠主看，貼 `fac-outer-keep-approved` 只留核准的、`fac-outer-keep-all` 都留下、`fac-outer-drop` 都不改。選擇只對他看到的那個 commit 有效 |
+
+**每一站交出什麼**寫在 `.factory/outer/<任務編號>.json`，控制台照它畫：
+
+| 欄位 | 意思 |
+|---|---|
+| `stage` | `find`、`decide`、`apply`、`different`、`merging`、`done`、`nothing`、`dropped`、`failed` |
+| `since`、`next_due` | 讀了哪一天之後的紀錄、下一次什麼時候跑 |
+| `find.problems[]` | 問題、哪一站（`station`）、遇到幾次（`count`）、要不要查（`investigate`）、`sources`、`cause`、`level` |
+| `suggestions[]` | `title`、`files`、`before`、`after`、`unsure_scaffold`、`version`、`decision` |
+| `dropped[]` | 沒變成建議的與原因 |
+| `apply` | 做到五步裡的哪一步（`step`：`edit`、`compare`、`merge`、`record`、`close`）、`branch`、`head`、`files`、`extra` |
+| `stopped_at`、`reason` | 失敗時停在哪一站、為什麼 |
+| `reported` | 回報腳手架的問題與那一筆的位置 |
+
+每一次結束寫一行到 `.factory/outer/log.jsonl`，那就是外迴圈紀錄。廠主選過「不改」的記在 `.factory/outer/declined.json`：同一站同一個問題，遇到幾次沒有比上次多，就不再提。升級在帳本記一列，見 5.5.8。
+
+**每次改工廠都要記帳。** `ci.py ledger` 在 PR 與 merge queue 上查：改了 `.claude/skills/`、`.factory/`（預覽情境、合約宣告、指令宣告除外）、`CLAUDE.md`、`CONTEXT.md`，帳本「帳」那一節卻沒有多一列，就紅。產品任務順手加預覽情境、改技術規格的不算改工廠。
+
 ## 8. 量測
 
 四個指標：

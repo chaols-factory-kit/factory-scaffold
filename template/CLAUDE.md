@@ -280,7 +280,11 @@ python3 <腳手架>/scripts/import-profile.py <設定檔> <工廠 worktree>
 
 每週跑一次 `fac-improve-*`。撈訊號、提案、等廠主點頭，然後改 skill 並在 `docs/factory-log.md` 加一列。
 
-到期了派工會開一筆「派工提醒：外迴圈到期」的任務，貼 `fac-needs-decision`。派工不替你起它 —— 它要你點頭。在對話裡跑完，關掉那一筆。
+到期了派工開一筆帶 `fac-outer` 的任務，自己推它走六站：找問題、查原因、分層級（外迴圈工人 `fac-outer`）、開任務（派工）、決定（廠主）、進行（`fac-outer-apply`）。廠主在控制台按「啟動外迴圈」也是開一筆。見腳手架 `docs/factory.md` 7.7（腳手架 #350）。
+
+**每一次改工廠都要記一列帳。** 外迴圈核准後改的由進行的工人記，對話裡改的由對話裡的 Claude 記，升級由升級程式記。改了 `.claude/skills/`、`.factory/`（預覽情境、合約宣告、指令宣告除外）、`CLAUDE.md`、`CONTEXT.md`，帳本「帳」那一節卻沒有多一列，CI 不讓合併。
+
+在對話裡照樣可以跑 `fac-improve-*`，規則一樣。
 
 硬規則：
 
