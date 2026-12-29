@@ -13,6 +13,8 @@
       "before":  "改前，一句",
       "after":   "改後，一句",
       "gates":   "stricter" | "looser" | "same",   # 會多停下來等廠主、會少停、不變
+      "gates_changed": ["verify"],              # 動到哪幾格：requirements、design、tasks、review、verify。
+                                                # looser 一定要寫：控制台要列出放掉的是哪幾格（腳手架 #380）
       "issues":  [338]                          # 腳手架的 issue
     }
 
@@ -33,6 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIR = "changes"
 NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.json$")
 GATES = ("stricter", "looser", "same")
+GATE_IDS = ("requirements", "design", "tasks", "review", "verify")
 # 進工廠的只有範本。
 AFFECTS = ("template/",)
 
@@ -47,7 +50,7 @@ def shape(rel: str, text: str) -> list:
         return bad + [f"{rel}：解析不了：{e}"]
     if not isinstance(d, dict):
         return bad + [f"{rel}：要是一個物件，一個檔案一項"]
-    extra = set(d) - {"title", "stations", "before", "after", "gates", "issues"}
+    extra = set(d) - {"title", "stations", "before", "after", "gates", "gates_changed", "issues"}
     if extra:
         bad.append(f"{rel}：多了 {'、'.join(sorted(extra))}")
     for k in ("title", "before", "after"):
@@ -58,6 +61,11 @@ def shape(rel: str, text: str) -> list:
         bad.append(f"{rel}：stations 要是站名的清單，至少一個")
     if d.get("gates") not in GATES:
         bad.append(f"{rel}：gates 要是 {'、'.join(GATES)} 之一")
+    gc = d.get("gates_changed")
+    if gc is not None and (not isinstance(gc, list) or not all(x in GATE_IDS for x in gc)):
+        bad.append(f"{rel}：gates_changed 要是 {'、'.join(GATE_IDS)} 的清單")
+    if d.get("gates") == "looser" and not gc:
+        bad.append(f"{rel}：會讓關卡變鬆的，gates_changed 要寫放掉哪幾格")
     iss = d.get("issues")
     if not isinstance(iss, list) or not all(isinstance(x, int) and not isinstance(x, bool) for x in iss):
         bad.append(f"{rel}：issues 要是編號的清單，可以是空的")
