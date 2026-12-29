@@ -273,6 +273,8 @@ LIMIT_COOLDOWN_MINUTES = 15
 # 並行的位子最多開到幾個。設定隨時改得了，執行緒池開頭就要開夠（腳手架 #188）。
 PARALLEL_MAX = 32
 # 可以派到輔機的站（腳手架 #354）。第一階段只有驗證站：它不推 commit，只有證據要收回來。
+# 審查站還不行：它跑在主 checkout，而 remote.collect 收結果時整個換掉工作目錄的 .factory/tmp/ 與
+# .factory/evidence/，會把主 checkout 的蓋掉。要先讓它有自己的 worktree（腳手架 #354）。
 REMOTE_OK = {"fac-verify"}
 # 輔機用不了，幾秒內不再試它。這段時間都在主機跑。
 MACHINE_RETRY_SECONDS = 300
@@ -513,6 +515,7 @@ HALT_REASONS = {
     "code-changed": "dispatch.py 換了新版，等手上的工人結束",
     "max-starts": "連續起的工人到上限了",
     # 接力只要一直有工作就不結束，而監控站要等手上的工人都結束才排（腳手架 #344）。
+    # 2026-12-29 起不再用（腳手架 #367）：監控到期只等主 checkout，不停派。留著給舊的紀錄。
     "monitor-due": "監控站到期，等手上的工人結束",
     # 代號與這句字控制台都照抄，測試比對一字不差。執行層換了別種再兩邊一起改。
     "docker-down": "Docker 連不到，工人起不來",
@@ -1112,6 +1115,9 @@ def pick_machine(factory: Path, conf, skill: str, running):
         print(f"輔機   {e}。都在主機跑")
         return None
     for m in listed:
+        # 每一台自己設定跑哪幾站（腳手架 #354）。沒寫就是 REMOTE_OK 全部；寫了也只認 REMOTE_OK 裡的。
+        if m.get("skills") is not None and skill not in m["skills"]:
+            continue
         used = sum(1 for n in running if (SENT.get(n) or {}).get("machine") == m["name"])
         if used >= m["slots"] or time.monotonic() - MACHINE_OFF.get(m["name"], float("-inf")) < MACHINE_RETRY_SECONDS:
             continue
@@ -5560,7 +5566,9 @@ def main(argv):
     starts = 0
     streak = 0
     streak_at = time.monotonic()
-    draining = False
+    # 監控到期了，等主 checkout 空出來（腳手架 #367）。以前整個停派，等全部工人結束（#344），
+    # 一次空著的位子加起來 84 分鐘。實作、審查、驗證、規格都在自己的 worktree，不會跟它撞。
+    monitor_wait = False
     first = True
     # 接力會一直跑，而每一輪都 pull。升級進來的 dispatch.py 在磁碟上是新的，
     # 記憶體裡還是舊的，兩邊混著跑（腳手架 #176）。變了就不再派，等手上的工人結束換成新程式。
@@ -5676,13 +5684,20 @@ def main(argv):
                 print("沒有開著的任務。")
             if time.monotonic() - streak_at > STREAK_RESET_SECONDS:
                 streak, streak_at = 0, time.monotonic()
-            # 監控到期：不再派新的，等手上的結束、接力收工，監控才排得到（腳手架 #344）。
-            # 一天一次：今天派過就不再等它。
-            if action == "run" and only is None and not draining and monitor_waiting(factory, conf, outcomes):
-                draining = True
-                if running:
-                    print(f"\n監控   到期了。不再派新的工人，等手上的 {len(running)} 個結束")
-            halted = ("limit" in results or streak >= MAX_STARTS or draining
+            # 監控到期：主 checkout 上沒有工人就起它，跟其他工人一起跑。有就等那一個結束，
+            # 這段時間不再派跑在主 checkout 的站，監控不會一直被插隊（腳手架 #367）。一天一次。
+            # 在跑的那一次還沒寫結果，monitor_waiting 照樣說到期，所以先看它在不在跑。
+            if action == "run" and only is None and not monitor_wait \
+                    and not any(j[1] == "fac-monitor" for j in running.values()) \
+                    and not limit_cooldown(conf, outcomes) and monitor_waiting(factory, conf, outcomes):
+                monitor_wait = True
+            if monitor_wait and not any(j[1] not in PARALLEL_OK for j in running.values()):
+                monitor_wait = False
+                job = (MONITOR_TASK, "fac-monitor", None, None, factory, None, None, [])
+                running[pool.submit(monitor_job, factory, conf, outcomes, worker)] = job
+            elif monitor_wait and first_wait(f"monitor-wait-{today().isoformat()}"):
+                print("\n監控   到期了。等主 checkout 上的工人結束，這段時間不再派分辨與上線")
+            halted = ("limit" in results or streak >= MAX_STARTS
                       or (only is not None and not first))
             new = 0
             failed = None
@@ -5690,7 +5705,7 @@ def main(argv):
                 before = len(running)
                 try:
                     new = one_round(factory, conf, action, jobs, state, outcomes, worker, ap, synced,
-                                    pool=pool, running=running)
+                                    pool=pool, running=running, hold_main=monitor_wait)
                 except GitHubFailed as e:
                     if not running:
                         raise
@@ -5707,7 +5722,6 @@ def main(argv):
                 continue
             if logging:
                 why = ("max-starts" if streak >= MAX_STARTS else
-                       "monitor-due" if draining else
                        "usage-limit" if "limit" in results or limit_cooldown(conf, outcomes) else None)
                 log_round(factory, quota, len(running), new, why)
             first = False
@@ -5732,7 +5746,8 @@ def main(argv):
         os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *argv[1:]])
 
     if only is None and action == "run" and not low and not down:
-        # 監控與外迴圈等產品產線的工人都結束了才排：監控站也跑在主 checkout。
+        # 接力裡沒輪到監控的（例如接力一開始就沒工作），在這裡排。今天派過的 run_monitor 自己跳過。
+        # 外迴圈的提醒照舊在這裡。
         # GitHub 額度低的時候不排，它們也要讀 GitHub。執行層連不到也不排。
         scheduled(factory, conf, state, outcomes, worker)
 
@@ -5796,12 +5811,13 @@ def parallel_of(conf):
 
 
 def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=None, synced=True,
-              pool=None, running=None):
+              pool=None, running=None, hold_main=False):
     """照標籤看過一遍，該起的工人丟進 pool，不等它們結束。回起了幾個。
 
     running 是正在跑的工人（future → job），主迴圈一個結束就再叫這裡一次（腳手架 #128）。
     能並行的站最多 dispatch.parallel 個；跑在主 checkout 的站一次一個。
-    synced 是 False 表示主 checkout 分岔了，跑在主 checkout 的站不派（腳手架 #119）。"""
+    synced 是 False 表示主 checkout 分岔了，跑在主 checkout 的站不派（腳手架 #119）。
+    hold_main 是 True 表示監控到期在等主 checkout，跑在主 checkout 的站先不派（腳手架 #367）。"""
     gaps = None
     repo = None
     parallel = parallel_of(conf)
@@ -6048,6 +6064,9 @@ def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=Non
             elif any(j[1] not in PARALLEL_OK for j in running.values()):
                 say(number, label, "main-checkout-busy", f"等主 checkout。上一個跑在主 checkout 的工人還沒結束。{skill}")
                 continue
+            elif hold_main:
+                say(number, label, "main-checkout-busy", f"等主 checkout。監控到期了，它先跑。{skill}")
+                continue
         if action == "run" and skill in FOLLOW_SHARED:
             followed = follow_shared(factory, state, outcomes, number, label, labels)
             if followed:
@@ -6172,8 +6191,25 @@ def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=Non
     return started
 
 
+_noted = set()
+
+
+def first_wait(key):
+    """同一件事只印一次。"""
+    if key in _noted:
+        return False
+    _noted.add(key)
+    return True
+
+
+def monitor_job(factory: Path, conf, outcomes, worker):
+    """接力裡跑監控。回結果，跟其他工人一樣交給 settle：撞到用量上限要讓接力停派。"""
+    run_monitor(factory, conf, outcomes, worker)
+    return (outcomes.get(MONITOR_KEY) or {}).get("result")
+
+
 def monitor_waiting(factory: Path, conf, outcomes):
-    """監控到期、今天還沒派過。接力看到它就收工，讓 scheduled() 排得到（腳手架 #344）。"""
+    """監控到期、今天還沒派過（腳手架 #344）。接力看到它就等主 checkout 空出來（#367）。"""
     monitor, _ = due(factory, conf, outcomes)
     if not monitor:
         return False
@@ -6241,11 +6277,12 @@ def run_monitor(factory: Path, conf, outcomes, worker):
     if result != "limit":
         collect_feedback(factory, "fac-monitor", None, result, code, tail, blocked)
     at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    outcomes[MONITOR_KEY] = {"skill": "fac-monitor", "result": result, "exit": code,
-                             "blocked": len(blocked), "started": started, "at": at, "day": day}
-    if why:
-        outcomes[MONITOR_KEY]["why"] = why
-    save_json(factory, OUTCOME_FILE, outcomes)
+    with WRITE_LOCK:
+        outcomes[MONITOR_KEY] = {"skill": "fac-monitor", "result": result, "exit": code,
+                                 "blocked": len(blocked), "started": started, "at": at, "day": day}
+        if why:
+            outcomes[MONITOR_KEY]["why"] = why
+        save_json(factory, OUTCOME_FILE, outcomes)
 
 
 def remind_improve(factory: Path, conf, outcomes):
