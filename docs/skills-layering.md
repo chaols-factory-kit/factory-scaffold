@@ -19,7 +19,7 @@
 
 反方向更嚴重：**一座工廠學到的東西，其他工廠拿不到。** 一座工廠工廠最大的價值本來就是跨工廠學習。
 
-分層是為了讓升級能只換該換的那一半。
+分層是為了讓升級能只換該換的那一半。升級現在有了，見 6.1。
 
 ---
 
@@ -56,6 +56,7 @@ fac-intake      fac-triage      fac-spec        fac-implement
 fac-review      fac-verify      fac-ship        fac-monitor
 fac-improve-triage   fac-improve-spec     fac-improve-implement
 fac-improve-review   fac-improve-verify
+fac-outer            fac-outer-apply
 ```
 
 它們跟產品無關。每座工廠都一樣。
@@ -73,7 +74,8 @@ fac-improve-review   fac-improve-verify
 | 共用（`fac-` 或在 `.factory/` 裡） | 專屬 |
 |---|---|
 | `.claude/skills/fac-*/` | `.claude/skills/<其他>/` |
-| `.factory/ci/`（CI 骨架） | `.github/workflows/`（這座工廠加的） |
+| `.github/workflows/factory-checks.yml` 與 `.factory/ci.py`（CI 骨架） | `.github/workflows/` 的其他檔案（這座工廠加的） |
+| `.factory/` 裡雜湊守的那些，見 6.3 | 三份宣告、`run-worker.sh`、`worker/` |
 | `CONTEXT.md` 的「工廠運作」那一節 | `CONTEXT.md` 的「這個產品」那一節 |
 | `CLAUDE.md` 的「工廠運作」那幾節 | `CLAUDE.md` 的「這個產品」那幾節 |
 | — | `SPEC.md`、`docs/tech-spec.md`、`specs/*` |
@@ -94,14 +96,15 @@ fac-improve-review   fac-improve-verify
 {
   "scaffold": {
     "version": "0.1.0",
-    "commit": "35a915f"
+    "commit": "35a915f",
+    "repo": "<腳手架的 git 位址>"
   },
   "tier": "L3",
   "product_form": "pwa",
   "shared": {
     ".claude/skills/fac-verify/SKILL.md": "sha256:…",
     ".claude/skills/fac-review/SKILL.md": "sha256:…",
-    ".factory/ci/pr-check.yml": "sha256:…"
+    ".github/workflows/factory-checks.yml": "sha256:…"
   }
 }
 ```
@@ -210,7 +213,7 @@ flowchart LR
 
 ## 7. 還沒定的事
 
-1. 腳手架的版本號怎麼決定。語意化版本，或直接用 commit。
+1. ~~腳手架的版本號怎麼決定~~ — **已定。**用 commit。升級、略過、確認都認它，見 `factory.md` 5.5.8。
 2. ~~混合檔案怎麼只換共用那幾節~~ — **已定。**用 HTML 註解標界線：
 
    ```

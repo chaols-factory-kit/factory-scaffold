@@ -52,6 +52,7 @@ specs/<feature>/
 ```json
 {
   "feature_name": "<feature>",
+  "issue": <任務編號>,
   "language": "zh-TW",
   "created_at": "<ISO 8601>",
   "updated_at": "<push-spec.sh 蓋>",
@@ -65,6 +66,10 @@ specs/<feature>/
 ```
 
 `phase` 的值依序：`initialized` → `requirements-generated` → `design-generated` → `tasks-generated` → `implementing` → `done`。
+
+**`issue` 一定要填。** 派工靠它找到這筆任務的規格。一筆任務只有一份規格，同一個 `issue` 不准出現在兩份。
+
+`hold` 有需要才寫，值是一句理由。有它，這一道就算預先核准或關卡設成自動也停下來等廠主，例如有待釐清事項沒有答案。
 
 `approvals` 是關卡的狀態機。`generated` 由工人設，**`approved` 只有廠主能設。**
 
@@ -87,6 +92,9 @@ specs/<feature>/
 ```markdown
 # 需求文件 — <feature>
 
+## 待確認
+<核准這一道等於同意什麼，兩三句白話。哪幾件是工人自己定的，一件一行；沒有就寫「沒有」>
+
 ## 專案描述
 <一到三段。為什麼要做這件事，以及要達成什麼。>
 
@@ -108,6 +116,8 @@ specs/<feature>/
 2. When <條件>, the <主體> shall <行為>。
 3. If <條件>, then the <主體> shall <行為>。
 ```
+
+有題目要廠主答時，範圍界定之後（有「畫面」那一節就在它後面）多一節 `## 要廠主回答`。標題定死，控制台照它認。
 
 ### 4.1 「不包含」那一節要寫理由
 
@@ -133,7 +143,7 @@ EARS 的價值是**句型固定，所以讀得出來驗不驗得了**。寫不�
 
 ## 5. design.md
 
-十二節，依序：
+大標題定死寫 `# 設計文件 — <feature>`。底下十二節，依序：
 
 | | 節 | 內容 |
 |---|---|---|
@@ -156,7 +166,7 @@ EARS 的價值是**句型固定，所以讀得出來驗不驗得了**。寫不�
 
 它的用途在 `tasks.md`：每個任務標 `_Boundary: X_`，然後一個 Boundary 可以拆成一張子 issue。沒有 Boundary，大功能就拆不成能派工的任務。
 
-子 issue 用 GitHub 的 sub-issue 掛在原任務底下，先後用 blocked-by，不寫在內文。原任務留在 `fac-needs-spec`，子 issue 全部關了才由規格站收尾。拆法要過的兩關與推之前的自檢見 `fac-spec` 5.3、5.4。
+子 issue 用 GitHub 的 sub-issue 掛在原任務底下，先後用 blocked-by，照 `tasks.md` 的 `_Depends:_` 掛，見 6.2。原任務留在 `fac-needs-spec`，子 issue 全部關了才由規格站收尾。拆法要過的幾關與推之前的自檢見 `fac-spec` 5.3、5.4。
 
 ### 5.2 Full Block 與 Summary Only
 
@@ -182,7 +192,8 @@ EARS 的價值是**句型固定，所以讀得出來驗不驗得了**。寫不�
 ```markdown
 # 實作任務 — <feature>
 
-- [ ] 1. <Boundary 名稱或階段名稱>
+- [ ] 1. <Boundary 名稱>
+  - _Depends: none_
 - [ ] 1.1 <任務標題>
   - <要做的事，一條一行>
   - 可觀察完成狀態：<做完之後，從外面看得到什麼>
@@ -202,12 +213,14 @@ EARS 的價值是**句型固定，所以讀得出來驗不驗得了**。寫不�
 
 它是 `fac-implement` 開 PR 之前自檢的輸入。見 `fac-implement` 3.5。沒有它，「做完了」只是工人的自述。
 
-### 6.2 兩個標籤
+### 6.2 三個標籤
 
 - `_Requirements: 1.1, 1.2_` —— 這個任務滿足哪幾條驗收條件。接回 `requirements.md`。
 - `_Boundary: X_` —— 這個任務屬於哪一個 Boundary。接回 `design.md` 第 3 節，用來拆子 issue。
 
-兩個標籤都要寫。它們讓三份文件互相咬住。
+- `_Depends: …_` —— 只寫在頂層項目（`1.`、`2.` 那一層）下面第一行：這一筆等誰。`none` 是不用等，數字是這一份的第幾項，`#編號` 是別的功能的任務。**沒寫不等於不用等。**
+
+三個都要寫。前兩個讓三份文件互相咬住，第三個是給程式讀的先後。
 
 ### 6.3 偏離原計畫要寫在任務裡
 
