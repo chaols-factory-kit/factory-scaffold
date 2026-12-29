@@ -9,7 +9,8 @@
     "ready_selector": null,
     "ready_wait_seconds": 30,
     "max_diff_ratio": 0.01,
-    "scenarios": []
+    "scenarios": [],
+    "scenarios_note": "預覽造得出的情境。新的一條寫成 .factory/scenarios/<任務編號>-<英文短名>.json 一個檔案，欄位 name、how、from，不再加進這個清單：同時做的任務都加在尾端，一直互撞（腳手架 #370）。這個清單是舊寫法，照樣讀得到，兩邊合起來用，不用一次搬完。name 不准重複，ci.py 會紅。工廠自己的程式若直接讀這個清單，要改成兩邊都讀"
   },
 
   "seed": {
