@@ -762,6 +762,8 @@ L1 的廠主讀不了 diff。所以對 L1 來說，右下那一格**不能用關
 
 關卡標籤六個，也不是狀態。四個是模式，蓋過這座工廠的預設：`fac-gate-engineer`、`fac-gate-pm`、`fac-gate-general`、`fac-gate-autopilot`。`fac-gate-reviewed` 是廠主看過風險說明，`fac-gate-rerun` 是廠主要派工再派同一站一次（腳手架 #326），兩個都是派工用掉就撕。**只有廠主貼，工人不貼。** 見 5.5.7。
 
+升級標籤三個，也不是狀態：`fac-upgrade` 是升級、`fac-upgrade-skip` 是略過、`fac-upgrade-confirm` 是看過關卡會變鬆、確認要升。貼的任務是升級的請求，不是產品產線的任務，派工不派站給它。見 5.5.8（腳手架 #351）。
+
 分辨站事前判、貼上。規格站拆出的子任務不經過分辨站，由規格站開的時候一筆一筆判、貼上（腳手架 #195）。審查站看過 diff 判出的格不一樣，以審查站為準改掉（腳手架 #136）。
 
 格與 5.2.1 那張表是同一件事。標籤讓還沒有 PR 的任務也看得出落在哪一格，派工不讀它 —— autopilot 照樣讀風險說明的第一行。
@@ -1773,6 +1775,47 @@ flowchart TD
 | 工人正在跑 | 工人結束時撕掉，並在任務上說 |
 
 標籤撕不掉就不派，下一次重排再試。先派再撕的話，撕不掉會一直重派。用量上限的冷卻、並行的位子、同一站的次數上限都照舊算。
+
+### 5.5.8 腳手架升級：查差異、從控制台觸發
+
+廠主定的（腳手架 #351）：「有辦法看出這個工廠與腳手架的差異 然後決定要不要升級嗎」。控制台照 factory-console `docs/design/factory-outer-loop/` 的 `upgrade.png`、`latest.png` 畫。工人碰不到腳手架，所以這件事是派工做。
+
+```mermaid
+flowchart LR
+  A(腳手架的改動說明①) --> B(派工查差異②)
+  B --> C(控制台：與腳手架差異)
+  C -->|升級③| D(派工開升級 PR④)
+  C -->|略過| E([這一版不再提醒])
+  D --> F{關卡會變鬆？⑤}
+  F -->|不會| G([CI 綠就合併])
+  F -->|會或分不出| H(等廠主確認) --> G
+```
+
+| 記號 | 說明 |
+|---|---|
+| ① | 腳手架每一個改到 `template/` 的 PR，在 `changes/` 新增一份說明：白話標題、影響哪幾站、改前、改後、關卡變嚴或變鬆。格式在 `scripts/check-changes.py` 開頭。漏寫的，腳手架的 CI 不讓合併。只改腳手架自己的東西不用寫，也不會列出來 |
+| ② | 每 `upgrade.check_every_hours` 小時（預設 6）。派工在這台機器上留一份腳手架的 clone（不在工廠目錄裡），**用工廠現在裝的那一版**跑 `upgrade-factory.py --diff`：還沒升級的新程式不先跑。結果寫 `.factory/dispatch-upgrade.json`。連不上就寫「查不到」，不說成最新 |
+| ③ | 控制台開一筆任務，標題寫版本（commit），貼 `fac-upgrade`；略過貼 `fac-upgrade-skip`。標籤只有有寫入權限的帳號貼得上，任務內文與留言的字觸發不了 |
+| ④ | 只能升到最新的那一版、只能整版。這座工廠改過腳手架的檔案、或腳手架拿掉了它還有的共用檔案，就停下來，在對話裡處理。PR 的 commit 帶帳本的一列：升級程式自己記 |
+| ⑤ | 說明寫了會變鬆，或有沒寫說明的舊改動，等廠主在同一筆貼 `fac-upgrade-confirm`。確認只對那一筆寫的版本有效：又出新版就要再按一次升級。CI 紅、推不上去也停 |
+
+**`--diff` 的輸出**（`.factory/dispatch-upgrade.json` 的 `diff`）：
+
+| 欄位 | 意思 |
+|---|---|
+| `checked_at`、`reachable`、`error` | 什麼時候查的、連不連得上、為什麼查不到 |
+| `current`、`latest` | 各自的 `commit` 與 `date` |
+| `up_to_date` | 已經是最新的 |
+| `changes[]` | 一項一筆：`title`、`stations`、`before`、`after`、`gates`（`stricter`、`looser`、`same`）、`issues`。`noted` 是 `false` 的是沒寫說明的舊改動，標題用 PR 的標題，`gates` 是 `null` |
+| `checks.untouched` | 這座工廠沒有改過腳手架的檔案。`files` 是改過的 |
+| `checks.gates` | 關卡不會變鬆。`looser` 是會變鬆的，`unknown` 是分不出來的 |
+| `checks.manual` | 沒有要另外手動處理的。`files` 是腳手架拿掉了、工廠還有的共用檔案 |
+| `review` | 改了哪些非共用的範本檔案。升級不換它們，給人看，不擋 |
+| `direct` | 三項都過，可以直接升級 |
+
+**`.factory/dispatch-upgrade.json` 的其他欄位**：`skipped` 是略過的版本；`job` 是最近一次升級：`issue`、`target`、`branch`、`state`（`upgrading`、`waiting-owner`、`waiting-ci`、`merging`、`merged`、`stopped`）、停下來的 `reason` 與 `why`。停下來的那一筆，派工留言寫理由並關掉它：再按一次就是新的一筆。
+
+**還是要在對話裡升級的**：這座工廠裝的腳手架還沒有 `--diff`（#351 之前的版本），或 manifest 沒記腳手架在哪（`scaffold.repo`）。在對話裡升級一次，兩樣都補上。改到 `.github/workflows/` 的版本，推的權杖要有 workflow 權限；GitHub App 沒有，派工會停下來說。
 
 ### 5.6 爆炸半徑與回滾
 

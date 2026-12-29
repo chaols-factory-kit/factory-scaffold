@@ -21,6 +21,8 @@
 .factory/dispatch-machines.json
 # 每一次問輔機，每一台一行，留 round_log_days 天（腳手架 #372）。這台機器上的事。
 .factory/dispatch-machines.jsonl
+# 跟腳手架差什麼、升級做到哪（腳手架 #351）。這台機器上的事。
+.factory/dispatch-upgrade.json
 
 # 每一輪工人的動作紀錄。這台機器上的事，不進版本控制。
 .factory/runs/

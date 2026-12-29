@@ -7,6 +7,9 @@
 
 用法：
     upgrade-factory.py <工廠目錄> [--check] [--offline]
+    upgrade-factory.py <工廠目錄> --diff [--to <ref>]
+
+--diff 只讀不寫，印一份 JSON：工廠跟腳手架最新版差什麼、能不能直接升級（腳手架 #351）。見 diff() 的說明。
 
 工廠目錄給一個 git worktree，不要給廠主正在用的那一份 checkout。
 --check 只印會改什麼，不寫檔。
@@ -31,14 +34,18 @@
 8. 印出工廠的宣告裡跟範本不一樣的說明文字（note、*_note、why）。宣告不是共用檔案，升級不換它，
    說明文字就會一直停在建廠那天，讀到的人照著舊的做（腳手架 #206）。
 
+9. 在工廠帳本「帳」那一節加一列：哪一天、從哪一版到哪一版、帶進哪幾項（腳手架 #350 第 14 條）。
+
 除了第 6 步的 `git add --chmod`，它不做 git 的事：不 commit、不推、不開 PR。那些在對話裡做，見範本 CLAUDE.md
 「廠主要升級腳手架」那一節。
 """
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -50,6 +57,8 @@ sh = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sh)
 
 # 建廠時 new-factory.sh 只替換這三個。升級照樣替換，其餘佔位符不碰。
+# --diff 由派工定時叫。連不上的時候不能一直卡著。
+FETCH_SECONDS = 60
 PLACEHOLDERS = ("{{SCAFFOLD_VERSION}}", "{{SCAFFOLD_COMMIT}}", "{{TIMESTAMP}}")
 
 
@@ -142,7 +151,185 @@ def note_gaps(factory: Path, wanted):
     return out
 
 
+def origin_url() -> str:
+    """腳手架自己的 origin。寫進工廠的 manifest，派工照它找腳手架（腳手架 #351）。"""
+    done = subprocess.run(["git", "-C", str(SCAFFOLD), "remote", "get-url", "origin"], capture_output=True, text=True)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def default_ref():
+    for _ in range(2):
+        ref = subprocess.run(["git", "-C", str(SCAFFOLD), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+                             capture_output=True, text=True).stdout.strip()
+        if ref:
+            return ref
+        git_ok("remote", "set-head", "origin", "--auto")
+    return ""
+
+
+def show_json(commit: str, rel: str):
+    try:
+        return json.loads(git("show", f"{commit}:{rel}"))
+    except (subprocess.CalledProcessError, ValueError):
+        return None
+
+
+def subject(c: str) -> str:
+    """commit 的標題。GitHub 的合併 commit 標題是「Merge pull request …」，PR 的標題在內文第一行。"""
+    title = git("show", "-s", "--format=%s", c)
+    if title.startswith("Merge pull request"):
+        body = [l.strip() for l in git("show", "-s", "--format=%b", c).splitlines() if l.strip()]
+        if body:
+            return body[0]
+    return title
+
+
+def change_items(old: str, new: str) -> list:
+    """old 到 new 之間會影響工廠的改動，一項一筆。
+
+    沿第一個 parent 走：每一個合併（或直接的 commit）跟它的第一個 parent 比。新增的 changes/*.json 一份一項。
+    改了 template/ 卻沒有說明的，用 commit 標題當一項，noted 是 false、gates 是 null：分不出會不會讓關卡變鬆。
+    只改腳手架自己的東西（不碰 template/）的不列。"""
+    out = []
+    for c in git("rev-list", "--first-parent", "--reverse", f"{old}..{new}").split():
+        date = git("show", "-s", "--format=%cI", c)
+        parent = f"{c}^1"
+        names = git("diff", "--name-status", "--no-renames", parent, c).splitlines() if git_ok("rev-parse", "-q", "--verify", parent) else []
+        paths = [(l.split("\t")[0], l.split("\t")[-1]) for l in names if "\t" in l]
+        notes = [p for st, p in paths if st == "A" and p.startswith("changes/") and p.endswith(".json")]
+        for rel in notes:
+            d = show_json(c, rel) or {}
+            out.append({"commit": c, "date": date, "noted": True, "title": d.get("title") or rel,
+                        "stations": d.get("stations") or [], "before": d.get("before"), "after": d.get("after"),
+                        "gates": d.get("gates"), "issues": d.get("issues") or []})
+        if not notes and any(p.startswith("template/") for _, p in paths):
+            out.append({"commit": c, "date": date, "noted": False, "title": subject(c),
+                        "stations": [], "before": None, "after": None, "gates": None, "issues": []})
+    return out
+
+
+def shared_at(commit: str, rel: str) -> bool:
+    """那一版的範本裡，這一份算不算共用。規則跟 shared-hashes.py 一樣。"""
+    if rel in sh.WHOLE_FILE or sh._is_shared_skill(rel):
+        return True
+    if Path(rel).suffix not in {".md", ".json", ".sh", ".py"}:
+        return False
+    try:
+        return sh.START in git("show", f"{commit}:template/{rel}")
+    except subprocess.CalledProcessError:
+        return False
+
+
+def diff(factory: Path, to: str) -> dict:
+    """工廠跟腳手架差什麼。只讀，不寫檔。控制台「與腳手架差異」那一頁讀它（腳手架 #351）。
+
+    {
+      "checked_at", "reachable": bool, "error": str | null,     # 連不上或對不起來寫在 error，不說成最新
+      "current": {"commit", "date"}, "latest": {"commit", "date"},
+      "up_to_date": bool,
+      "changes": [{"commit", "date", "noted", "title", "stations", "before", "after", "gates", "issues"}],
+      "checks": {
+        "untouched": {"ok", "files"},   # 這座工廠沒有改過腳手架的檔案。改過的升級會停
+        "gates":     {"ok", "looser", "unknown"},   # 關卡不會變鬆。沒寫說明的分不出來，也算沒過
+        "manual":    {"ok", "files"}},  # 沒有要另外手動處理的：腳手架拿掉了、工廠還有的共用檔案
+      "review": [...],                  # 改了哪些非共用的範本檔案。升級不換它們，給人看，不擋
+      "direct": bool                    # 三項都過、對得起來，可以直接升級
+    }"""
+    at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = {"checked_at": at, "reachable": True, "error": None, "current": None, "latest": None,
+           "up_to_date": False, "changes": [], "checks": None, "review": [], "direct": False}
+    try:
+        fetched = subprocess.run(["git", "-C", str(SCAFFOLD), "fetch", "--quiet", "origin"], capture_output=True,
+                                 timeout=FETCH_SECONDS, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).returncode == 0
+    except subprocess.TimeoutExpired:
+        fetched = False
+    if not fetched:
+        out.update(reachable=False, error="連不上腳手架的遠端，查不到最新版")
+        return out
+    ref = to or default_ref()
+    if not ref or not git_ok("rev-parse", "-q", "--verify", f"{ref}^{{commit}}"):
+        out["error"] = f"讀不到腳手架的 {ref or '預設分支'}"
+        return out
+    new = git("rev-parse", f"{ref}^{{commit}}")
+    out["latest"] = {"commit": new, "date": git("show", "-s", "--format=%cI", new)}
+    manifest = json.loads(sh._manifest(factory).read_text(encoding="utf-8"))
+    old = (manifest.get("scaffold") or {}).get("commit", "")
+    if not old or not git_ok("cat-file", "-e", f"{old}^{{commit}}"):
+        out["error"] = f"工廠記的腳手架 commit {old[:7] or '（沒有）'} 在腳手架裡找不到"
+        return out
+    out["current"] = {"commit": old, "date": git("show", "-s", "--format=%cI", old)}
+    if old == new:
+        out["up_to_date"] = True
+    elif git_ok("merge-base", "--is-ancestor", new, old):
+        out["error"] = f"工廠裝的 {old[:7]} 比腳手架的 {new[:7]} 新"
+        return out
+    elif not git_ok("merge-base", "--is-ancestor", old, new):
+        out["error"] = f"工廠裝的 {old[:7]} 跟腳手架的 {new[:7]} 分岔"
+        return out
+    items = change_items(old, new) if old != new else []
+    out["changes"] = items
+
+    recorded = manifest.get("shared") or {}
+    now = sh.compute(factory) if recorded else {}
+    touched = sorted(rel for rel, rec in recorded.items()
+                     if (now.get(rel) or {}).get("sha256") != rec.get("sha256"))
+    gone = sorted(rel for rel in recorded if not git_ok("cat-file", "-e", f"{new}:template/{rel}"))
+    looser = [i["title"] for i in items if i["gates"] == "looser"]
+    unknown = [i["title"] for i in items if not i["noted"]]
+    names = git("diff", "--name-only", f"{old}..{new}", "--", "template").splitlines() if old != new else []
+    out["review"] = [n.removeprefix("template/") for n in names
+                     if git_ok("cat-file", "-e", f"{new}:{n}") and not shared_at(new, n.removeprefix("template/"))]
+    out["checks"] = {
+        "untouched": {"ok": not touched and bool(recorded), "files": touched if recorded else ["manifest 沒有記雜湊"]},
+        "gates": {"ok": not looser and not unknown, "looser": looser, "unknown": unknown},
+        "manual": {"ok": not gone, "files": gone},
+    }
+    out["direct"] = not out["up_to_date"] and all(c["ok"] for c in out["checks"].values())
+    return out
+
+
+def ledger_row(factory: Path, old: str, new: str, version: str):
+    """帳本「帳」那一節加一列。找不到那一節就印出來，不擋升級。"""
+    path = factory / "docs" / "factory-log.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        print(f"\n找不到 {path.relative_to(factory)}，沒有記帳。要人補一列。")
+        return
+    try:
+        items = change_items(old, git("rev-parse", "HEAD")) if old else []
+    except subprocess.CalledProcessError:
+        items = []
+    what = "、".join(i["title"].replace("|", "／") for i in items[:5]) + ("……" if len(items) > 5 else "")
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    row = f"| {day} | 升級 | 腳手架 {old[:7] or '?'} → {version} | {len(items)} 項{('：' + what) if what else ''} |\n"
+    head = "\n## 帳\n"
+    if head not in text:
+        print("\n帳本沒有「帳」那一節，沒有記帳。要人補一列。")
+        return
+    i = text.index(head) + len(head)
+    rest = text[i:]
+    nxt = rest.find("\n## ")
+    section = rest if nxt < 0 else rest[:nxt + 1]
+    section = section.rstrip("\n") + "\n" + row
+    path.write_text(text[:i] + section + ("" if nxt < 0 else rest[nxt + 1:]), encoding="utf-8")
+    print(f"\n帳本記了一列：{row.strip()}")
+
+
 def main(argv) -> int:
+    if "--diff" in argv[1:]:
+        rest = [a for a in argv[1:] if a != "--diff"]
+        to = ""
+        if "--to" in rest:
+            i = rest.index("--to")
+            if i + 1 >= len(rest):
+                raise SystemExit(__doc__)
+            to = rest[i + 1]
+            del rest[i:i + 2]
+        if len(rest) != 1:
+            raise SystemExit(__doc__)
+        print(json.dumps(diff(Path(rest[0]).resolve(), to), ensure_ascii=False, indent=1))
+        return 0
     args = [a for a in argv[1:] if a not in ("--check", "--offline")]
     check = "--check" in argv[1:]
     offline = "--offline" in argv[1:]
@@ -263,13 +450,14 @@ def main(argv) -> int:
         for rel, want in modes:
             flag = "+x" if want == "100755" else "-x"
             subprocess.run(["git", "-C", str(factory), "add", f"--chmod={flag}", "--", rel], check=True)
-        manifest["scaffold"] = {"version": version, "commit": commit}
+        manifest["scaffold"] = {"version": version, "commit": commit, "repo": origin_url()}
         manifest_path.write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
         sh.main(["", "write", str(factory)])
         if sh.main(["", "verify", str(factory)]) != 0:
             return 1
+        ledger_row(factory, old, commit, version)
 
     if others is None:
         print(f"\n找不到上一版 {old[:7]}，列不出非共用的範本改動。要人對照。")
