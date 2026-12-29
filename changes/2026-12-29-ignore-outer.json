@@ -1,0 +1,8 @@
+{
+  "title": "外迴圈的紀錄不進版本控制",
+  "stations": ["派工"],
+  "before": ".factory/outer/ 沒有排除，主 checkout 會一直有改動，派工因此不 pull",
+  "after": ".factory/outer/ 跟其他派工狀態檔一樣，留在這台機器上",
+  "gates": "same",
+  "issues": [350]
+}
