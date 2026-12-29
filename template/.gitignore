@@ -23,6 +23,9 @@
 .factory/dispatch-machines.jsonl
 # 跟腳手架差什麼、升級做到哪（腳手架 #351）。這台機器上的事。
 .factory/dispatch-upgrade.json
+# 外迴圈每一站交出什麼、紀錄、選過不改的（腳手架 #350）。這台機器上的事。
+# 進版本控制的話，主 checkout 一直有改動，派工就不 pull。
+.factory/outer/
 
 # 每一輪工人的動作紀錄。這台機器上的事，不進版本控制。
 .factory/runs/
