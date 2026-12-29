@@ -1,0 +1,9 @@
+{
+  "title": "只設一關的任務，其他關照預設，不再變成全停",
+  "stations": ["派工"],
+  "before": "預設是舊的 autopilot 設定時，任務只貼一關的標籤，其他四關也停",
+  "after": "只有貼的那一關照標籤，其他關照 autopilot 自動",
+  "gates": "looser",
+  "gates_changed": ["requirements", "design", "tasks", "review", "verify"],
+  "issues": [386]
+}
