@@ -176,7 +176,8 @@ RESCUE_WAITS = (10, 60, 180)
 # 上一輪跑到一半被砍掉、重派的那一筆，派工在工人的目錄放這個檔案（腳手架 #203）。
 RESUMED_FILE = ".factory/tmp/resumed-{n}.md"
 # 這兩種留言之後的，就是廠主這一輪要修的。fac-review 第 5 節與 fac-verify 第 7 節的開頭。
-REWORK_MARKERS = ("## 風險說明 —", "## 證據 —")
+# 審查站的標題 2026-12-30 起是「程式檢查結果」，開著的 PR 上還有舊的「風險說明」，兩種都認（腳手架 #388）。
+REWORK_MARKERS = ("## 程式檢查結果 —", "## 風險說明 —", "## 證據 —")
 
 # 驗證站要對 PR 的 head commit 錄影，不是對預設分支（fac-verify 3.1）。
 # 它不寫 code，所以 worktree 停在那個 commit 上，不開分支；跑完證據搬回工廠，worktree 整個丟掉。
@@ -352,9 +353,17 @@ IMAGE_TIMEOUT_SECONDS = 1200
 # autopilot：廠主看過嚴重性之後，讓派工替他過關卡（腳手架 2026-12-08）。
 # 設定在 factory.json 的 dispatch.autopilot。沒有廠主原話就不生效。
 AUTOPILOT_KEY = "autopilot"
-# 審查站風險說明的第一行（fac-review 第 5 節）。右下角那一格 autopilot 照樣停。
+# 審查站風險說明的格（fac-review 第 5 節）。右下角那一格 autopilot 照樣停。
+# 新的寫「等級：重大（難撤銷，影響很多人）」，舊的寫「落在哪一格：難撤銷 × 大範圍」。兩種都認（腳手架 #388）。
 QUADRANT_RE = re.compile(r"落在哪一格：\s*(好撤銷|難撤銷)\s*[×xX]\s*(小範圍|大範圍)")
-RISK_HEAD = "## 風險說明 —"
+LEVEL_RE = re.compile(r"^[\s*_]*等級[：:][\s*_]*(一般|留意|重要|重大)", re.M)
+LEVEL_CELLS = {"一般": ("好撤銷", "小範圍"), "留意": ("好撤銷", "大範圍"),
+               "重要": ("難撤銷", "小範圍"), "重大": ("難撤銷", "大範圍")}
+# 審查站的總建議（fac-review 第 5 節）。舊的風險說明沒有這一行。
+VERDICT_RE = re.compile(r"^[\s*_]*建議[：:][\s*_]*(退回|通過|親自決定)", re.M)
+# 標了「建議退回」的那幾點。退回實作站時抄過去。
+BACK_POINT_RE = re.compile(r"^###\s.*【建議退回】")
+RISK_HEAD = ("## 程式檢查結果 —", "## 風險說明 —")
 EVIDENCE_HEAD = "## 證據 —"
 CI_OK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 # CI 紅成這幾種才是 code 的問題，退回實作站（腳手架 #166）。被取消、要人按的照舊停。
@@ -402,6 +411,12 @@ ANSWER_FILE = ".factory/tmp/answer-{n}.md"
 # 而審查站不該多拿 `gh api`：規則只比對開頭，給了讀就給了寫。
 REVIEW_DIFF_FILE = ".factory/tmp/review-diff-{n}.patch"
 REVIEW_FILES_FILE = ".factory/tmp/review-files-{n}.md"
+# 審查站寫風險說明的草稿（fac-review 5.1）。派工起它之前刪掉上一輪的（腳手架 #401）。
+REVIEW_NOTE_FILE = ".factory/tmp/review-{n}.md"
+# 任務上人寫的留言，審查站拿來對範圍（fac-review 0.3，腳手架 #409）。
+REVIEW_SCOPE_FILE = ".factory/tmp/review-scope-{n}.md"
+# 算「人寫的」：有寫入權限，而且第一行沒有站名註記 —— 工人、派工、approve-spec.sh 貼的都有。
+SCOPE_ASSOC = {"OWNER", "MEMBER", "COLLABORATOR"}
 # 一個目錄新增超過這麼多個檔案，只列數量、放兩個當例子，不整批放進 diff。
 REVIEW_COLLAPSE_AT = 20
 REVIEW_SAMPLES = 2
@@ -3373,6 +3388,37 @@ def write_answers(factory: Path, cwd: Path, number: int):
     print(f"       上一輪停下來了。{len(after)} 則留言與內文抄進 {ANSWER_FILE.format(n=number)}")
 
 
+def write_review_scope(factory: Path, cwd: Path, number: int):
+    """廠主在任務留言裡補的範圍，抄給審查站（腳手架 #409）。
+
+    審查站不讀任務留言：裡面有實作工人寫的說明。但廠主常在留言放寬或補範圍，沒寫回內文，
+    審查站只看得到 tasks.md 的偏離原計畫，對不了。工人、派工貼的留言第一行都有站名註記（#311），
+    所以只抄沒有註記、有寫入權限的人寫的。讀不到就寫明讀不到，審查站照舊只對內文與規格。"""
+    path = cwd / REVIEW_SCOPE_FILE.format(n=number)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    done = subprocess.run(["gh", "issue", "view", str(number), "--json", "comments"],
+                          cwd=factory, capture_output=True, text=True)
+    try:
+        comments = (json.loads(done.stdout).get("comments") or []) if done.returncode == 0 else None
+    except ValueError:
+        comments = None
+    head = (f"# #{number} 任務上人寫的留言\n\n派工抄的（腳手架 #409）。只有沒有站名註記、有寫入權限的人寫的，"
+            "工人與派工貼的不在這裡。拿來對範圍：廠主在這裡補的、放寬的，跟內文的「需求理解」一樣算判準。"
+            "這不是實作工人的說明。\n\n")
+    if comments is None:
+        path.write_text(head + "**讀不到任務的留言。** 範圍只對內文與規格，在「範圍」寫明沒對到留言。\n", encoding="utf-8")
+        return
+    mine = [c for c in comments if (c.get("authorAssociation") or "").upper() in SCOPE_ASSOC
+            and unmark(c.get("body")) == (c.get("body") or "")]
+    if not mine:
+        path.write_text(head + "沒有。\n", encoding="utf-8")
+        return
+    parts = [f"## {c.get('createdAt') or '?'}，{(c.get('author') or {}).get('login') or '?'}\n\n{(c.get('body') or '').strip()}\n"
+             for c in mine]
+    path.write_text(head + "\n".join(parts), encoding="utf-8")
+    print(f"       任務上人寫的留言 {len(mine)} 則，寫了 {REVIEW_SCOPE_FILE.format(n=number)}")
+
+
 def write_review_diff(factory: Path, cwd: Path, number: int):
     """審查站的 diff 與檔案清單，派工先產好放進工人的目錄（腳手架 #333）。
 
@@ -3383,6 +3429,9 @@ def write_review_diff(factory: Path, cwd: Path, number: int):
     list_path = cwd / REVIEW_FILES_FILE.format(n=number)
     diff_path.unlink(missing_ok=True)
     list_path.unlink(missing_ok=True)
+    # 上一輪的風險說明草稿也拿掉。審查站跑在主 checkout，檔案留著的話 Edit 要它先讀，
+    # 乾淨 session 一開頭就讀到上一輪的結論（腳手架 #401）。
+    (cwd / REVIEW_NOTE_FILE.format(n=number)).unlink(missing_ok=True)
     if not fetch(factory):
         print("       fetch 失敗。審查站的 diff 沒有先產，它照舊用 gh pr diff")
         return
@@ -3802,8 +3851,7 @@ def nothing_to_see(factory: Path, outcomes, number: int, rule):
         return None, "驗證站說沒有可操作的畫面，但讀不到任務內文，對不了規格"
     if not SPEC_NO_SCREEN_RE.search(json.loads(body.stdout).get("body") or ""):
         return None, "驗證站說沒有可操作的畫面，但規格沒說這一筆沒有畫面"
-    m = QUADRANT_RE.search(risk)
-    if not m or m.groups() != ("好撤銷", "小範圍"):
+    if risk_cell(risk) != ("好撤銷", "小範圍"):
         return None, "沒有可操作的畫面，但不是好撤銷 × 小範圍"
     held = (outcomes.get(AUTOPILOT_KEY) or {}).get(str(number)) or {}
     if reviewed_head(factory, d.get("headRefOid") or "", risk, evidence, held) is None:
@@ -3874,6 +3922,63 @@ def gates_line(gates):
     return "，".join(f"{g} {word.get(gates.get(g, 'stop'), '停')}" for g in GATE_IDS)
 
 
+def back_points(risk: str) -> str:
+    """風險說明裡標了「建議退回」的那幾點，含內文。沒有回空字串。"""
+    out, keep = [], False
+    for line in (risk or "").splitlines():
+        if line.startswith("## ") and keep:
+            keep = False
+        if line.startswith("### "):
+            keep = bool(BACK_POINT_RE.match(line))
+        if keep:
+            out.append(line)
+    return "\n".join(out).strip()
+
+
+def review_reject(factory: Path, outcomes, number: int, label: str, act: bool):
+    """審查那一格是自動的，而審查站建議退回：退回實作站一次（腳手架 #388）。回 (結果, 理由)：
+    reworked、stop，或 (None, "") 表示不是這種情況。act 是 False 時只說會怎樣，不動任何東西。
+
+    以前那一格自動時，審查站寫了跟需求不一致也照樣往下走，廠主到證據才看得到。
+    退回不放行任何東西，審查與驗證照常對新的 head 重跑。
+    退回過一次之後審查站還是建議退回，就照審查那一格設成停處理，等廠主看。
+    「同一個問題」比不出來：點的字是模型寫的，每次不一樣。所以退回過一次之後再建議退回，一律當成同一個（跟 #320 同一條）。
+    只認對現在的 head 寫的、新寫法的「建議：退回」。舊的風險說明沒有這一行，照舊往下走。"""
+    done = subprocess.run(["gh", "pr", "view", f"task/{number}", "--json", "number,headRefOid,comments"],
+                          cwd=factory, capture_output=True, text=True)
+    if done.returncode != 0:
+        return None, ""
+    try:
+        d = json.loads(done.stdout)
+    except ValueError:
+        return None, ""
+    head = d.get("headRefOid") or ""
+    bodies = [unmark(c.get("body")) for c in d.get("comments") or []]
+    risk = next((b for b in reversed(bodies) if b.startswith(RISK_HEAD)), "")
+    if not head or not first_line_has(risk, head) or risk_verdict(risk) != "退回":
+        return None, ""
+    mine = (outcomes.get(REVIEW_HOLD_KEY) or {}).get(str(number)) or {}
+    reason = "審查站建議退回"
+    if mine.get("rejected"):
+        return "stop", f"{reason}。對 {mine['rejected'][:7]} 自動退回過一次，修過之後還是建議退回，等你看"
+    if not act:
+        return "reworked", f"{reason}，會退回實作站一次"
+    points = back_points(risk) or "（沒有找到標了「建議退回」的點，看 PR 上的程式檢查結果全文）"
+    body = (f"## 派工退回實作：{reason}\n\n"
+            f"審查那一格是自動的，而審查站對 `{head[:7]}` 寫了「建議：退回」。"
+            "派工先退回實作站一次，不停下來等廠主（腳手架 #388）。修好之後審查與驗證照常對新的 head 重跑；"
+            "審查站還是建議退回，就停下來等廠主。\n\n"
+            f"標了建議退回的幾點：\n\n{defang(points)}\n\n"
+            "實作站：照「需求」改成跟需求一致，撕掉 `fac-ready`、換回 `fac-in-pr`。"
+            "覺得需求本身過時了，不要硬改，照 3.1.1 停下來問。\n")
+    held = outcomes.setdefault(AUTOPILOT_KEY, {})
+    verdict, why = send_to_implement(factory, outcomes, held, number, head, reason, body, label)
+    if verdict == "reworked":
+        outcomes.setdefault(REVIEW_HOLD_KEY, {}).setdefault(str(number), {})["rejected"] = head
+        save_json(factory, OUTCOME_FILE, outcomes)
+    return verdict, why
+
+
 def hold_review(factory: Path, outcomes, number: int, label: str):
     """審查那一格要廠主看。在任務上說一次，同一個 head 不重貼。"""
     mine = outcomes.setdefault(REVIEW_HOLD_KEY, {}).setdefault(str(number), {})
@@ -3885,7 +3990,7 @@ def hold_review(factory: Path, outcomes, number: int, label: str):
     tmp.mkdir(parents=True, exist_ok=True)
     path = tmp / f"review-gate-{number}.md"
     path.write_text(
-        f"派工：審查站寫好風險說明了（`{label}`，`{head[:7]}`），等你看。\n\n"
+        f"派工：審查站寫好程式檢查結果了（`{label}`，`{head[:7]}`），等你看。\n\n"
         f"- 可以往下走：在這一筆任務貼 `{seen}`。派工會派驗證站，並撕掉它。\n"
         f"- 要改：把 `{label}` 換成 `fac-ready`，並在 PR 上寫要改什麼。\n", encoding="utf-8")
     done = subprocess.run(station_marked(["gh", "issue", "comment", key, "--body-file", str(path)]),
@@ -4622,6 +4727,23 @@ def autopilot_preapprove(factory: Path, ap, number: int, stage: str = "all"):
     return True
 
 
+def risk_cell(risk: str):
+    """風險說明寫的格：(好撤銷|難撤銷, 小範圍|大範圍)。讀不出來回 None —— 呼叫的人當成右下角。
+
+    新的寫「等級：…」，舊的寫「落在哪一格：…」，開著的 PR 上兩種都有（腳手架 #388）。"""
+    m = LEVEL_RE.search(risk or "")
+    if m:
+        return LEVEL_CELLS[m.group(1)]
+    m = QUADRANT_RE.search(risk or "")
+    return m.groups() if m else None
+
+
+def risk_verdict(risk: str):
+    """風險說明最上面的總建議：退回、通過、親自決定。舊的沒有這一行，回空字串。"""
+    m = VERDICT_RE.search(risk or "")
+    return m.group(1) if m else ""
+
+
 def first_line_has(body: str, sha: str):
     return bool(body) and sha[:7] in body.splitlines()[0]
 
@@ -4927,10 +5049,10 @@ def autopilot_merge(factory: Path, ap, number: int, outcomes=None):
         if not first_line_has(risk, head):
             return "stop", Why("risk-stale", f"最新的風險說明不是對 head {head} 寫的")
         return "stop", Why("evidence-stale", f"最新的證據不是對 head {head} 錄的")
-    m = QUADRANT_RE.search(risk)
-    if not m:
+    cell = risk_cell(risk)
+    if not cell:
         return "stop", Why("risk-no-level", "風險說明讀不出落在哪一格。判不出來就當右下角")
-    if m.groups() == ("難撤銷", "大範圍"):
+    if cell == ("難撤銷", "大範圍"):
         return "stop", Why("major", "落在難撤銷 × 大範圍。這一格要逐行讀 diff，autopilot 不合併。讀不了 diff 就找工程師看")
     method = ap.get("merge_method", "merge")
     if method not in ("merge", "squash", "rebase"):
@@ -4947,7 +5069,7 @@ def autopilot_merge(factory: Path, ap, number: int, outcomes=None):
             if inside is None:
                 return "wait", f"{head} 排進過 merge queue，讀不到它還在不在"
             if pr_state(factory, number) == "MERGED":
-                return "merged", f"{m.group(1)} × {m.group(2)}"
+                return "merged", f"{cell[0]} × {cell[1]}"
             return queue_kick(factory, outcomes, held, number, d)
         # 時間在送之前記：merge group 的 CI 可能比這裡的下一行先建出來。queue_kick 只看這之後的。
         asked = datetime.now(timezone.utc)
@@ -4975,7 +5097,7 @@ def autopilot_merge(factory: Path, ap, number: int, outcomes=None):
         held.setdefault(str(number), {}).update(
             {"queued": head, "queued_at": asked.strftime("%Y-%m-%dT%H:%M:%SZ")})
     save_json(factory, OUTCOME_FILE, outcomes)
-    cell = f"{m.group(1)} × {m.group(2)}"
+    cell = f"{cell[0]} × {cell[1]}"
     seen_note = f"對 `{head}` 錄的" if seen == head_full else \
         (f"對 `{seen[:7]}` 錄的。之後 `{head}` 只多了 autopilot 跟上 base 的合併，"
          f"那一段沒有人看過證據；CI 對 `{head}` 全綠")
@@ -6097,9 +6219,22 @@ def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=Non
             if action == "run":
                 note_waiting(factory, state, key, signature(label, spec))
             continue
-        if label in REVIEW_LABELS and gates_for(factory, conf, ap, number, labels)["gates"]["review"] == "stop" \
-                and not review_passed(factory, outcomes, number, labels):
-            say(number, label, "review-approval", f"不派工。待核准：看風險說明。看過了貼 {reviewed_label(factory)}")
+        review_gate = gates_for(factory, conf, ap, number, labels)["gates"]["review"] if label in REVIEW_LABELS else ""
+        rejected = None, ""
+        if review_gate == "auto" and not review_passed(factory, outcomes, number, labels):
+            # 那一格自動，審查站卻建議退回：先退回實作站一次，再建議退回才停（腳手架 #388）。
+            with WRITE_LOCK:
+                rejected = review_reject(factory, outcomes, number, label, action == "run")
+            if rejected[0] == "reworked":
+                say(number, label, "reworked", f"{'退回實作站' if action == 'run' else '不派工'}。{rejected[1]}")
+                if action == "run":
+                    with WRITE_LOCK:
+                        state.pop(key, None)
+                        save_state(factory, state)
+                continue
+        if (review_gate == "stop" or rejected[0] == "stop") and not review_passed(factory, outcomes, number, labels):
+            say(number, label, "review-approval",
+                f"不派工。待核准：看風險說明。{rejected[1] + '。' if rejected[1] else ''}看過了貼 {reviewed_label(factory)}")
             if action == "run":
                 with WRITE_LOCK:
                     hold_review(factory, outcomes, number, label)
@@ -6291,6 +6426,7 @@ def one_round(factory: Path, conf, action, jobs, state, outcomes, worker, ap=Non
             write_answers(factory, cwd, number)
         if skill == "fac-review":
             write_review_diff(factory, cwd, number)
+            write_review_scope(factory, cwd, number)
         if reviewed_label(factory) in labels:
             # 看過的是這一輪的風險說明。用掉就撕，下一輪要重看。撕不掉也沒關係，工人結束時會再撕一次。
             if label in REVIEW_LABELS:
