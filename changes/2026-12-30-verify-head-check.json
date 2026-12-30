@@ -1,0 +1,12 @@
+{
+  "title": "驗證站確認版本的指令寫死，而且拿得到",
+  "stations": [
+    "驗證站"
+  ],
+  "before": "驗證站要確認 checkout 的是 PR 的版本，清單沒有 git，帶 -C 的寫法被擋，工人一輪換三種寫法",
+  "after": "清單只多給 git rev-parse，skill 寫死用 git rev-parse HEAD 對 gh pr view 的 headRefOid",
+  "gates": "same",
+  "issues": [
+    406
+  ]
+}
