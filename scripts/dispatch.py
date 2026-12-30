@@ -168,6 +168,9 @@ NO_SCREEN_RE = re.compile(r"^整筆沒有可操作的畫面：是\s*$", re.M)
 SPEC_NO_SCREEN_RE = re.compile(r"^[\s>*_-]*驗證[：:][\s*_]*沒有可操作的畫面", re.M)
 # 驗證站兩次比對不一致時單獨寫這一行（fac-verify 7.2，腳手架 #240）。有它，看證據那一格不分模式一律停。
 MISMATCH_RE = re.compile(r"^兩次比對不一致：是\s*$", re.M)
+# 證據裡有一段等廠主回答的問題（停下來問的形狀）。看證據那一格是自動的也停：合併了，那個問題就沒有人答過（腳手架 #410）。
+# 文章「待確認」那一題不算：它問的就是合併或退回，關卡設成自動就是廠主選了不答。
+EVIDENCE_ASK_RE = re.compile(r"^#+\s*(?:待釐清問題|要廠主決定|要廠主回答)\s*$", re.M)
 # 替實作站推、開 PR，GitHub 暫時出錯時隔幾秒再試。factory-console #763 連試三次都失敗，隔一段時間就成功。
 RESCUE_WAITS = (10, 60, 180)
 # 上一輪跑到一半被砍掉、重派的那一筆，派工在工人的目錄放這個檔案（腳手架 #203）。
@@ -183,7 +186,9 @@ FOLLOW_SHARED = {"fac-review", "fac-verify"}
 EVIDENCE_DIR = ".factory/evidence"
 # 驗證站的腳本與設定檔寫在它 worktree 的 .factory/tmp/，跑完就丟。派工把它們跟證據一起搬回這裡（腳手架 #259）。
 VERIFY_SCRIPT_DIR = "script"
-VERIFY_SCRIPT_GLOBS = ("*.spec.cjs", "playwright.config.cjs")
+# 操作腳本、設定檔，與它們 require 的共用檔案（common.cjs、helpers.cjs 之類）。只帶腳本本身的話，
+# 實作站拿到的重現腳本一跑就找不到模組（腳手架 #408）。tmp 底下同一層的 JavaScript 都帶。
+VERIFY_SCRIPT_GLOBS = ("*.cjs", "*.mjs", "*.js")
 # 驗證站的腳本寫錯，修好後只重跑失敗的段落，輸出到 run1-retry1、run1-retry2……（腳手架 #364）。
 # Playwright 開跑時清掉整個 --output，寫回 run1 會把通過的錄影清掉；驗證站又沒有 cp、mv。所以由派工併回 run1。
 RETRY_DIR_RE = re.compile(r"^run1-retry(\d+)$")
@@ -978,6 +983,28 @@ def ledger_last_day(factory: Path, section: str):
     return max(pool) if pool else None
 
 
+def outer_read_until(factory: Path):
+    """上一次外迴圈讀到哪一天。外迴圈的起點與到期都看它（腳手架 #412）。
+
+    原本看帳本「帳」的最後一列。但每一次改工廠都記一列，升級與對話裡的小改動也算，
+    起點就被往後推，一次只讀得到一天；常改工廠的話也一直不到期。
+    所以改看 .factory/outer/log.jsonl：找問題跑完的那幾次，記的 read_until。
+    舊的紀錄沒有 read_until，跑完而不是失敗的那幾次拿結束那天。一次都沒有才退回看帳本。"""
+    path = factory / OUTER_DIR / "log.jsonl"
+    days = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get("read_until"):
+                days.append(e["read_until"][:10])
+            elif "read_until" not in e and e.get("stage") in ("done", "nothing", "dropped") and e.get("at"):
+                days.append(e["at"][:10])
+    return max(days) if days else ledger_last_day(factory, "帳")
+
+
 def ledger_digest(factory: Path):
     """帳本整份的雜湊。監控站停下來時，用它分「帳本完全沒動」與「動了卻沒有量測那一列」（腳手架 #264）。"""
     path = factory / LEDGER
@@ -1009,9 +1036,9 @@ def due(factory: Path, conf, outcomes):
         gap = (today() - date.fromisoformat(last)).days
         if gap >= 1:
             monitor = f"監控（帳本量測最後一列是 {last}，{gap} 天前）"
-    # 外迴圈的時鐘是帳的最後一列，或派工上一次提醒的那一天，取晚的。
-    # 廠主跑完外迴圈卻沒有東西要改的話帳不會多一列，只看帳會每一輪都提醒。
-    marks = [d for d in (ledger_last_day(factory, "帳"),
+    # 外迴圈的時鐘是上一次外迴圈讀到哪一天，或派工上一次開外迴圈的那一天，取晚的。
+    # 不看帳的最後一列：每一次改工廠都記一列，常改工廠就一直不到期（腳手架 #412）。
+    marks = [d for d in (outer_read_until(factory),
                          (outcomes.get(IMPROVE_KEY) or {}).get("day")) if d]
     last = max(marks) if marks else None
     gap = (today() - date.fromisoformat(last)).days if last else None
@@ -2494,7 +2521,8 @@ def keep_verify_script(tree: Path, src: Path):
     這一次的證據是 pr-<編號>/<commit 前七碼>/（腳手架 #263）。驗證站照舊格式寫的話，放在 pr-<編號>/script/。
 
     它們在 .factory/tmp/，worktree 一丟就沒了。只在完整連跑時出現的錯，實作站沒有那支腳本就重現不了。
-    設定檔寫 testDir: __dirname，所以三樣放在一起還是跑得起來。tmp 裡別的檔案不搬。"""
+    設定檔寫 testDir: __dirname，所以放在一起還是跑得起來。腳本 require 的共用檔案一起搬（腳手架 #408）。
+    tmp 裡別的檔案不搬。"""
     tmp = tree / ".factory/tmp"
     files = [f for g in VERIFY_SCRIPT_GLOBS for f in tmp.glob(g) if f.is_file()]
     snaps = tmp / "snapshots"
@@ -2558,6 +2586,13 @@ def mismatch_reason(factory: Path, pr, evidence: str, head: str = "", outcomes=N
     where = evidence_dir(factory, pr, head).relative_to(factory).as_posix()
     return Why("mismatch-no-diff", f"驗證站寫了兩次比對不一致，但 {where}/ 裡沒有差異圖。"
                "多半是要比的東西沒出現，不是不一致：看證據留言，產品壞了就說退回")
+
+
+def evidence_question(evidence: str) -> str:
+    """證據裡有等廠主回答的問題時，停下來的理由。沒有回空字串（腳手架 #410）。"""
+    if not EVIDENCE_ASK_RE.search(evidence or ""):
+        return ""
+    return "證據裡有等你回答的問題。合併了就沒有人答過，看證據留言再決定合併或退回"
 
 
 def fold_retries(src: Path):
@@ -3755,6 +3790,9 @@ def nothing_to_see(factory: Path, outcomes, number: int, rule):
     why = mismatch_reason(factory, d.get("number") or "", evidence, d.get("headRefOid") or "", outcomes, number)
     if why:
         return None, why
+    why = evidence_question(evidence)
+    if why:
+        return None, why
     if not NO_SCREEN_RE.search(evidence):
         return None, ""
     # 有沒有畫面不只聽驗證站的：規格站拆的時候也要說這一筆沒有畫面（腳手架 #338）。改嚴，不多放行。
@@ -4881,6 +4919,9 @@ def autopilot_merge(factory: Path, ap, number: int, outcomes=None):
     if why:
         # 不分模式一律停：可能是產品不穩定，也可能是容許清單漏了，兩種處理不同，要人看差異圖（腳手架 #240）。
         return "stop", why
+    why = evidence_question(evidence)
+    if why:
+        return "stop", why
     seen = reviewed_head(factory, head_full, risk, evidence, held.get(str(number)) or {})
     if seen is None:
         if not first_line_has(risk, head):
@@ -5198,7 +5239,7 @@ def norm(text):
 def trim_feedback(factory: Path, items):
     """留還沒被外迴圈讀過的，讀過的留最新的 FEEDBACK_MAX 條（腳手架 #347）。"""
     items = sorted(items, key=lambda e: e.get("last", ""))
-    read = ledger_last_day(factory, "帳")
+    read = outer_read_until(factory)
     if not read:
         return items[-FEEDBACK_HARD_MAX:]
     old = [e for e in items if e.get("last", "")[:10] < read]
@@ -6721,8 +6762,10 @@ def outer_close(factory: Path, st, stage: str, why: str = None):
     outer_drop_decide_labels(factory, st)
     outer_save(factory, st)
     with open(factory / OUTER_DIR / "log.jsonl", "a", encoding="utf-8") as f:
+        # read_until：找問題跑完了才算讀過，讀到開始那一天。沒跑完的寫 null，不推外迴圈的起點（腳手架 #412）。
         f.write(json.dumps({"at": now_utc(), "issue": st["issue"], "stage": stage, "reason": st.get("reason"),
                             "since": st.get("since"),
+                            "read_until": (st.get("started") or now_utc())[:10] if st.get("find") else None,
                             "suggestions": [{"title": x.get("title"), "decision": x.get("decision"),
                                              "kept": x.get("kept")}
                                             for x in st.get("suggestions") or []]}, ensure_ascii=False) + "\n")
@@ -7185,14 +7228,28 @@ def outer_choose(factory: Path, st, labels):
         return
     approved = [(k, x) for k, x in enumerate(st["suggestions"], 1) if x.get("decision") == "approved"]
     dropped = {k for k, _ in approved if picks.get(str(k)) == "drop"}
+    owner = ap.get("owner") or {}
+    revert, mixed = outer_split(owner, dropped)
+    if mixed and len(dropped) < len(approved):
+        # 同一個檔案有留下的建議、也有不改的建議：整個檔案還原會丟掉留下的，原樣留下又會合併不改的。
+        # 拆不開，不合併。廠主要嘛把它們都留下，要嘛都不改（腳手架 #395）。
+        ks = sorted({k for f in mixed for k in owner[f]} & set(st.get("different") or []))
+        for k in ks:
+            picks.pop(str(k), None)
+        st["picks"] = picks
+        st["mixed"] = mixed
+        return outer_wait(factory, st, "different",
+                          "派工：這幾個建議改同一個檔案，拆不開，只能一起留或一起不改："
+                          + "、".join(f"`{f}`（建議 {'、'.join(str(k) for k in owner[f])}）" for f in mixed)
+                          + "。\n\n" + "、".join(f"`fac-outer-keep-{k}`" for k in ks) + " 都貼是都留下；"
+                          "`fac-outer-drop` 是這一次都不改。只留其中一個的內容不會合併。")
+    st.pop("mixed", None)
     for k, x in approved:
         x["kept"] = k not in dropped
     if len(dropped) == len(approved):
         git(["push", "-q", "origin", "--delete", ap["branch"]], factory, check=False)
         outer_comment(factory, st["issue"], "派工：核准的建議都選了不改。這一次外迴圈結束。")
         return outer_close(factory, st, "dropped")
-    owner = ap.get("owner") or {}
-    revert = [f for f, ks in owner.items() if all(k in dropped for k in ks)]
     if not keep_extra:
         revert += ap.get("extra") or []
     if revert:
@@ -7214,6 +7271,16 @@ def outer_choose(factory: Path, st, labels):
     outer_open_pr(factory, st, default_branch(factory))
 
 
+def outer_split(owner, dropped):
+    """哪些檔案要還原、哪些拆不開。owner 是 檔案 → 改它的建議編號。
+
+    改它的建議都選了不改，整個檔案還原。有留下也有不改的，拆不開（腳手架 #395）：
+    派工是程式，分不出檔案裡哪幾行是哪一個建議改的。"""
+    revert = sorted(f for f, ks in owner.items() if ks and all(k in dropped for k in ks))
+    mixed = sorted(f for f, ks in owner.items() if any(k in dropped for k in ks) and not all(k in dropped for k in ks))
+    return revert, mixed
+
+
 def outer_open(factory: Path, conf, outcomes):
     """外迴圈到期：開一筆 fac-outer 的任務，接下來由 outer_tick 推。"""
     done = subprocess.run(["gh", "issue", "create", "--title", f"外迴圈 {today().isoformat()}",
@@ -7227,6 +7294,25 @@ def outer_open(factory: Path, conf, outcomes):
                                  "issue": done.stdout.strip().rsplit("/", 1)[-1]}
         save_json(factory, OUTCOME_FILE, outcomes)
     print(f"外迴圈 開始：{done.stdout.strip()}")
+
+
+def outer_one(factory: Path, issues):
+    """同一時間只推一筆外迴圈（腳手架 #411）。控制台按兩次、人手開的都不經過 outer_open。
+
+    已經有狀態檔的優先，都沒有就留編號最小的。還沒開始跑的那幾筆關掉，留言寫留的是哪一筆。
+    已經跑過的（有狀態檔）不關：可能有建議等廠主決定，留給他。等合併的照舊推完，不算在裡面。"""
+    def stage(n):
+        return (load_json(factory, outer_path(n)) or {}).get("stage") if (factory / outer_path(n)).is_file() else None
+    started = sorted(it["number"] for it in issues if stage(it["number"]) not in (None, "merging"))
+    fresh = sorted(it["number"] for it in issues if stage(it["number"]) is None)
+    keep = started[0] if started else (fresh[0] if fresh else None)
+    dups = [n for n in fresh if n != keep]
+    for n in dups:
+        outer_comment(factory, n, f"派工：同一時間只跑一筆外迴圈，這一筆跟 #{keep} 重複，關掉。要看的在 #{keep}。")
+        subprocess.run(["gh", "issue", "close", str(n), "--reason", "not planned"], cwd=factory,
+                       capture_output=True, text=True)
+        print(f"外迴圈 #{n} 跟 #{keep} 重複，關掉")
+    return [it for it in issues if it["number"] not in dups]
 
 
 def outer_tick(factory: Path, conf, outcomes, worker, pool, running):
@@ -7244,7 +7330,7 @@ def outer_tick(factory: Path, conf, outcomes, worker, pool, running):
                            "--json", "number,labels,createdAt"], cwd=factory, capture_output=True, text=True)
     if done.returncode != 0:
         return
-    issues = json.loads(done.stdout)
+    issues = outer_one(factory, json.loads(done.stdout))
     _, improve = due(factory, conf, outcomes)
     if not issues and improve and (outcomes.get(IMPROVE_KEY) or {}).get("day") != today().isoformat():
         outer_open(factory, conf, outcomes)
@@ -7264,7 +7350,7 @@ def outer_tick(factory: Path, conf, outcomes, worker, pool, running):
         labels = [l["name"] for l in it["labels"]]
         st = load_json(factory, outer_path(n)) or {
             "issue": n, "stage": "find", "started": now_utc(),
-            "since": ledger_last_day(factory, "帳") or "", "next_due": (today() + timedelta(days=every)).isoformat()}
+            "since": outer_read_until(factory) or "", "next_due": (today() + timedelta(days=every)).isoformat()}
         stage = st.get("stage")
         if stage in ("find", "check"):
             if main_busy or limit_cooldown(conf, outcomes):
