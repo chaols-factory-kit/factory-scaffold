@@ -1,0 +1,11 @@
+{
+  "title": "帳本的 token 欄拆成新算的、寫快取、讀快取三個數字",
+  "stations": [
+    "監控站"
+  ],
+  "before": "帳本「量測」那一列的 token 時間只有一個總數。動作紀錄裡本來就分開記了兩種快取，但 trace-stats.py 只加總 llm.token_count.total，所以那個分別到不了帳本。於是「token 數量一模一樣、帳單卻跳三倍」這件事看不到——那是有人把每一輪都會變的東西塞進脈絡前面，後面整段的快取每一輪重算",
+  "after": "trace-stats.py 的 window 與 previous 多四格：fresh 新算的、cache_write 寫快取、cache_read 讀快取，加命中率 cache_hit。監控站那一列四個都寫（fac-monitor 3.4.0、腳手架 docs/factory.md 8.0）。它只是量，不是旋鈕：快取由 harness 自己做、順序也由它排，所以不寫門檻，也不為了拉命中率去動任何一站的寫法。命中率只跟自己的上一段比",
+  "gates": "same",
+  "gates_changed": [],
+  "issues": []
+}
