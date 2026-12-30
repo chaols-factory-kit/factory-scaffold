@@ -1,0 +1,8 @@
+{
+  "title": "分辨站的路線說明會寫下判定當時的 commit",
+  "stations": ["分辨站"],
+  "before": "分辨發生在 PR 之前，所以它是整條產線上唯一沒有被 commit 釘住的產出。三個月後回頭看一則判錯的路線說明，讀不出當時那份 skill 與六條檢查表長什麼樣",
+  "after": "路線說明最後固定多一行「判定基準：<commit 前七碼>」，那一行不算進三行的上限。只寫 commit 不寫 skill 的版本號——skill 跟程式在同一個 repo，commit 同時釘住了兩樣",
+  "gates": "same",
+  "issues": []
+}
