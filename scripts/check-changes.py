@@ -5,11 +5,12 @@
 控制台「與腳手架差異」那一頁照著列。漏寫的，那一項在工廠那邊只剩 commit 標題，
 而且分不出關卡會變嚴還是變鬆，升級就要停下來等廠主。
 
-一個檔案一項：changes/<YYYY-MM-DD>-<短名>.json
+一個檔案一項，一項只寫一件事：changes/<YYYY-MM-DD>-<短名>.json
 
     {
       "title":   "白話標題。廠主看得懂，不寫內部說法",
-      "stations": ["規格站", "派工"],          # 影響哪幾站
+      "stations": ["規格・需求", "派工・合併"],  # 影響哪幾站的哪一個分類，照 template/.factory/parts.json。
+                                                # 同一站只寫一個。以前的只寫站名，不用補（腳手架 #418）
       "before":  "改前，一句",
       "after":   "改後，一句",
       "gates":   "stricter" | "looser" | "same",   # 會多停下來等廠主、會少停、不變
@@ -20,7 +21,8 @@
 
 用法：
     check-changes.py                 每一份說明的形狀對
-    check-changes.py --base <sha>    另外查 base 到 HEAD：改了 template/ 就要新增至少一份說明。CI 跑這個
+    check-changes.py --base <sha>    另外查 base 到 HEAD：改了 template/ 就要新增至少一份說明，
+                                     新增的每一站都要寫分類。CI 跑這個
 
 只改腳手架自己的東西（README、根目錄的 CLAUDE.md、docs/、scripts/）不用寫：它們不進工廠。
 """
@@ -38,6 +40,30 @@ GATES = ("stricter", "looser", "same")
 GATE_IDS = ("requirements", "design", "tasks", "review", "verify")
 # 進工廠的只有範本。
 AFFECTS = ("template/",)
+PARTS = "template/.factory/parts.json"
+
+
+def categories(rel: str, text: str) -> list:
+    """新增的說明，每一站都要寫分類，而且在分類表上（腳手架 #418）。"""
+    parts = json.loads((ROOT / PARTS).read_text(encoding="utf-8"))["parts"]
+    try:
+        stations = json.loads(text).get("stations")
+    except (ValueError, AttributeError):
+        return []  # 形狀那一關已經說了
+    bad, seen = [], set()
+    for s in stations if isinstance(stations, list) else []:
+        where, _, kind = str(s).partition("・")
+        if where not in parts:
+            bad.append(f"{rel}：「{s}」的「{where}」不在分類表上。可以寫的：{'、'.join(parts)}")
+            continue
+        can = parts[where]["own"] + parts[where]["common"]
+        if kind not in can:
+            bad.append(f"{rel}：「{s}」要寫成「{where}・<分類>」，可以選：{'｜'.join(can)}。"
+                       f"真的沒有合適的，先在 {PARTS} 加一個，再填")
+        if where in seen:
+            bad.append(f"{rel}：「{where}」寫了兩次。同一站只寫一個分類；是兩件事就拆成兩份")
+        seen.add(where)
+    return bad
 
 
 def shape(rel: str, text: str) -> list:
@@ -92,6 +118,9 @@ def main(argv) -> int:
         if touched and not added:
             bad.append(f"改了範本（{'、'.join(touched[:3])}{'……' if len(touched) > 3 else ''}），"
                        f"沒有新增 {DIR}/ 的說明。照 scripts/check-changes.py 開頭的格式寫一份")
+        for rel in added:
+            if rel.endswith(".json") and (ROOT / rel).is_file():
+                bad += categories(rel, (ROOT / rel).read_text(encoding="utf-8"))
     for b in bad:
         print(f"check-changes：{b}")
     print("check-changes：" + ("紅" if bad else "ok"))
