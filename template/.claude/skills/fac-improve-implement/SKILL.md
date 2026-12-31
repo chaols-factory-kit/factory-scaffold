@@ -78,6 +78,7 @@ description: 外迴圈。看廠主在實作站的 PR 上自己動手改了什麼
 | 範圍、自檢、偏離的寫法 | `fac-implement` | 共用。走 PR |
 | C | `fac-implement` 第 1 節，或 `.factory/tools.json` | 共用。走 PR。能從允許清單擋就不要只寫進 skill |
 | D 而且那條不變量沒寫 | 不是這一份。交給 `fac-improve-spec` | — |
+| PR「用到的經驗」的「新學到」，查清楚而且下次會再遇到 | `docs/pitfalls.md` | 專屬。寫法見那一份的「怎麼寫」。「搜了」那一行搜不到的坑，提案補關鍵字 |
 
 **共用的 `fac-implement` 不准出現產品技術的名字。** 提案裡出現框架或語言的名字，表示它該去 `docs/tech-spec.md`。
 
