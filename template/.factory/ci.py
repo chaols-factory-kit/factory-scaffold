@@ -33,7 +33,8 @@ CI 機器上什麼都沒裝，映像裡有什麼就是什麼。
     ci.py build --github-output             不建，把映像名、build context、build args 寫進 $GITHUB_OUTPUT。
                                             factory-checks.yml 拿它們給 buildx，用 GitHub Actions 的快取建（腳手架 #126）
     ci.py run   [--image]                   跑 checks.json。--image 表示每一條在映像裡跑
-    ci.py ledger --event <事件> --base <sha>  改了工廠就要在帳本「帳」多一列（腳手架 #350）
+    ci.py ledger --event <事件> --base <sha>  改了工廠就要在帳本「帳」多一列（腳手架 #350），
+                                            新的每一列都要寫改了哪一站的哪一個分類（腳手架 #418）
 """
 
 import hashlib
@@ -401,6 +402,62 @@ def ledger_rows(text):
     return rows
 
 
+PARTS = ROOT / ".factory" / "parts.json"
+
+
+def ledger_header(text):
+    """帳本「帳」那一節的表頭。沒有就是空的。"""
+    inside = False
+    for line in (text or "").splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == "## 帳"
+        elif inside and line.startswith("| 日期"):
+            return [c.strip() for c in line.strip().strip("|").split("|")]
+    return []
+
+
+def split_parts(cell):
+    """「驗證・關卡、派工・合併」拆成一站一個。有的分類名字裡有「、」（待補充、待裁決），
+    所以沒有「・」的那一段接回前一個。"""
+    out = []
+    for piece in (p.strip() for p in cell.split("、")):
+        if "・" not in piece and out and "・" in out[-1]:
+            out[-1] += "、" + piece
+        elif piece:
+            out.append(piece)
+    return out
+
+
+def category_problems(rows, header):
+    """帳本新的列，「影響哪一站」要寫到分類，而且在分類表上（腳手架 #418）。升級的列由升級程式照腳手架的
+    說明寫，腳手架的 CI 查過了；以前的說明沒有分類，所以這裡不查。"""
+    parts = json.loads(PARTS.read_text(encoding="utf-8"))["parts"]
+    if "影響哪一站" not in header:
+        return ["「帳」的表頭沒有「影響哪一站」那一欄，分類沒有地方寫。照腳手架範本的 docs/factory-log.md 換表頭"]
+    at, bad = header.index("影響哪一站"), []
+    for row in sorted(rows):
+        cells = [c.strip() for c in row.strip().removeprefix("|").removesuffix("|").split("|")]
+        if len(cells) > 1 and cells[1] == "升級":
+            continue
+        what = "、".join(cells[2:4])[:40]
+        found, seen = split_parts(cells[at] if len(cells) > at else ""), set()
+        if not found:
+            bad.append(f"「{what}」沒有寫影響哪一站。寫成「驗證・關卡」這個樣子，可以寫的站：{'、'.join(parts)}")
+        for s in found:
+            where, _, kind = s.partition("・")
+            if where not in parts:
+                bad.append(f"「{what}」的「{where}」不在分類表上。可以寫的：{'、'.join(parts)}")
+                continue
+            can = parts[where]["own"] + parts[where]["common"]
+            if kind not in can:
+                bad.append(f"「{what}」的「{s}」要寫成「{where}・<分類>」，可以選：{'｜'.join(can)}。"
+                           "真的沒有合適的，先在腳手架的分類表加一個，再填")
+            if where in seen:
+                bad.append(f"「{what}」的「{where}」寫了兩次。同一站只寫一個分類；是兩件事就拆成兩列")
+            seen.add(where)
+    return bad
+
+
 def product_only(base, path):
     """這個檔案的改動全部落在「這個產品」那一節以下。讀不到、找不到那一節都回 False。"""
     head = MIXED_PRODUCT.get(path)
@@ -436,18 +493,26 @@ def ledger(argv):
     if files is None:
         print("ci：算不出改了什麼，帳本檢查跳過")
         return 0
+    old = subprocess.run(["git", "show", f"{base}:{LEDGER}"], cwd=ROOT, capture_output=True, text=True).stdout
+    new = (ROOT / LEDGER).read_text(encoding="utf-8") if (ROOT / LEDGER).is_file() else ""
+    fresh = ledger_rows(new) - ledger_rows(old)
+    # 沒改到工廠零件、自己多記的一列（例如改技術規格的慣例）也查：控制台一樣要把它放到底圖上。
+    bad = category_problems(fresh, ledger_header(new)) if fresh else []
+    if bad:
+        for b in bad:
+            print(f"ci：帳本{b}", flush=True)
+        print("ci：分類表在 .factory/parts.json", flush=True)
+        return 1
     hit = [f for f in files if f.startswith(FACTORY_PARTS) and not f.startswith(NOT_FACTORY)
            and not product_only(base, f)]
     if not hit:
         print("ci：沒有改到工廠，不用記帳")
         return 0
-    old = subprocess.run(["git", "show", f"{base}:{LEDGER}"], cwd=ROOT, capture_output=True, text=True).stdout
-    new = (ROOT / LEDGER).read_text(encoding="utf-8") if (ROOT / LEDGER).is_file() else ""
-    if ledger_rows(new) - ledger_rows(old):
+    if fresh:
         print(f"ci：改了工廠，帳本也多了一列")
         return 0
     print(f"ci：改了工廠（{'、'.join(hit[:3])}{'……' if len(hit) > 3 else ''}），帳本「帳」那一節沒有多一列。"
-          f"在 {LEDGER} 記一列：日期、層、訊號、改了什麼", flush=True)
+          f"在 {LEDGER} 記一列：日期、層、訊號、改了什麼、影響哪一站（寫到分類，照 .factory/parts.json）", flush=True)
     return 1
 
 

@@ -34,7 +34,8 @@
 8. 印出工廠的宣告裡跟範本不一樣的說明文字（note、*_note、why）。宣告不是共用檔案，升級不換它，
    說明文字就會一直停在建廠那天，讀到的人照著舊的做（腳手架 #206）。
 
-9. 在工廠帳本「帳」那一節加一列：哪一天、從哪一版到哪一版、帶進哪幾項（腳手架 #350 第 14 條）。
+9. 在工廠帳本「帳」那一節一項加一列：哪一天、從哪一版到哪一版、改了哪一站的哪一個分類
+   （腳手架 #350 第 14 條、#418）。
 
 除了第 6 步的 `git add --chmod`，它不做 git 的事：不 commit、不推、不開 PR。那些在對話裡做，見範本 CLAUDE.md
 「廠主要升級腳手架」那一節。
@@ -292,11 +293,15 @@ def diff(factory: Path, to: str) -> dict:
     return out
 
 
-def ledger_row(factory: Path, old: str, new: str, version: str):
-    """帳本「帳」那一節加一列。找不到那一節就印出來，不擋升級。
+GATES_WORDS = {"stricter": "變嚴", "looser": "變鬆", "same": "不變"}
+LEDGER_HEAD = ["日期", "層", "訊號", "改了什麼", "標題", "影響哪一站", "你怎麼說", "改哪個檔案", "來源", "升級"]
 
-    每一項都列，不截斷；欄位照那座工廠的表頭（腳手架 #380）：前四欄是日期、層、訊號、改了什麼，
-    認得的欄位（標題、影響哪一站、改哪個檔案、來源、升級）照名字填，其他的留空。"""
+
+def ledger_row(factory: Path, old: str, new: str, version: str):
+    """帳本「帳」那一節，一項一列（腳手架 #418）。找不到那一節就印出來，不擋升級。
+
+    同一次升級的列「升級」欄填同一版，控制台照它併成一次。欄位照那座工廠的表頭（腳手架 #380）：
+    認得的照名字填，其他的留空。只有前四欄的舊表頭換成十欄，不然分類沒有地方寫；舊的列不動。"""
     path = factory / "docs" / "factory-log.md"
     try:
         text = path.read_text(encoding="utf-8")
@@ -314,22 +319,30 @@ def ledger_row(factory: Path, old: str, new: str, version: str):
     i = text.index(head) + len(head)
     rest = text[i:]
     nxt = rest.find("\n## ")
-    section = rest if nxt < 0 else rest[:nxt + 1]
-    header = next((l for l in section.splitlines() if l.startswith("| 日期")), "| 日期 | 層 | 訊號 | 改了什麼 |")
-    cols = [c.strip() for c in header.strip().strip("|").split("|")]
+    lines = (rest if nxt < 0 else rest[:nxt + 1]).rstrip("\n").split("\n")
+    table = lambda names: "| " + " | ".join(names) + " |"
+    at = next((k for k, l in enumerate(lines) if l.startswith("| 日期")), None)
+    cols = [c.strip() for c in lines[at].strip().strip("|").split("|")] if at is not None else LEDGER_HEAD
+    if at is None:
+        lines += ["", table(LEDGER_HEAD), "|---" * len(LEDGER_HEAD) + "|"]
+    elif cols == LEDGER_HEAD[:4]:
+        cols = LEDGER_HEAD
+        lines[at:at + 2] = [table(cols), "|---" * len(cols) + "|"]
     clean = lambda t: str(t or "").replace("|", "／").replace("\n", " ")
-    what = "、".join(clean(x["title"]) for x in items)
-    stations = "、".join(dict.fromkeys(s for x in items for s in x.get("stations") or []))
-    issues = "、".join(dict.fromkeys(f"#{n}" for x in items for n in x.get("issues") or []))
-    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    known = {"日期": day, "層": "升級", "訊號": f"腳手架 {old[:7] or '?'} → {version}",
-             "改了什麼": f"{len(items)} 項" + (f"：{what}" if what else ""),
-             "標題": f"升級腳手架到 {version}", "影響哪一站": stations, "改哪個檔案": "共用檔案",
-             "來源": f"腳手架 {issues}" if issues else "", "升級": version}
-    row = "| " + " | ".join(known.get(c, "") for c in cols) + " |\n"
-    section = section.rstrip("\n") + "\n" + row
-    path.write_text(text[:i] + section + ("" if nxt < 0 else rest[nxt + 1:]), encoding="utf-8")
-    print(f"\n帳本記了一列：{row.strip()[:300]}")
+    base = {"日期": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "層": "升級",
+            "訊號": f"腳手架 {old[:7] or '?'} → {version}", "改哪個檔案": "共用檔案", "升級": version}
+    rows = []
+    for x in items:
+        what = (f"改前：{str(x['before']).rstrip('。')}。改後：{str(x['after']).rstrip('。')}。"
+                f"關卡：{GATES_WORDS.get(x.get('gates'), '沒有寫')}") if x.get("noted") else x["title"]
+        rows.append({**base, "改了什麼": clean(what), "標題": clean(x["title"]),
+                     "影響哪一站": clean("、".join(x.get("stations") or [])),
+                     "來源": "、".join(f"腳手架 #{n}" for n in x.get("issues") or [])})
+    if not rows:
+        rows = [{**base, "改了什麼": "沒有影響工廠的改動", "標題": f"升級腳手架到 {version}"}]
+    made = [table([r.get(c, "") for c in cols]) for r in rows]
+    path.write_text(text[:i] + "\n".join(lines + made) + "\n" + ("" if nxt < 0 else rest[nxt:]), encoding="utf-8")
+    print(f"\n帳本記了 {len(made)} 列，第一列：{made[0][:300]}")
 
 
 def main(argv) -> int:
